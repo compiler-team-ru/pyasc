@@ -106,11 +106,26 @@ struct ConvertMaskedOp : public ConversionPattern {
     {
         return maskOp ? maskOp.getOperation() : maskedOp.getOperation();
     }
+
+    Value applyPassthru(
+        vector::MaskOp maskOp, Value mask, Value destination, Location loc, ConversionPatternRewriter& rewriter) const
+    {
+        if (!maskOp || !maskOp.getPassthru())
+            return destination;
+        Value passthru = rewriter.getRemappedValue(maskOp.getPassthru());
+        auto vectorType = dyn_cast<ascendc::RegTensorType>(passthru.getType());
+        if (!vectorType)
+            return destination;
+        Value dest = createRegTensor(rewriter, maskOp.getLoc(), vectorType.getElementType());
+        rewriter.create<ascendc::SelectRegOp>(loc, dest, destination, passthru, mask);
+        return dest;
+    }
 };
 
 template <typename SourceOp, typename RegOp>
 struct ConvertBinaryOp : public ConvertMaskedOp<SourceOp> {
     using ConvertMaskedOp<SourceOp>::ConvertMaskedOp;
+    using ConvertMaskedOp<SourceOp>::applyPassthru;
 
     LogicalResult matchAndRewrite(
         vector::MaskOp maskOp, SourceOp maskedOp, ConversionPatternRewriter& rewriter) const override
@@ -129,13 +144,9 @@ struct ConvertBinaryOp : public ConvertMaskedOp<SourceOp> {
             return failure();
 
         Value destination = createRegTensor(rewriter, maskedOp.getLoc(), vectorType.getElementType());
-        if (maskOp && maskOp.getPassthru()) {
-            Value passthru = rewriter.getRemappedValue(maskOp.getPassthru());
-            if (isa<ascendc::RegTensorType>(passthru.getType()))
-                destination = passthru;
-        }
         rewriter.create<RegOp>(maskedOp.getLoc(), destination, source0, source1, *mask);
-        rewriter.replaceOp(this->getReplacedOperation(maskOp, maskedOp), destination);
+        Value result = applyPassthru(maskOp, *mask, destination, maskedOp.getLoc(), rewriter);
+        rewriter.replaceOp(this->getReplacedOperation(maskOp, maskedOp), result);
         return success();
     }
 };
@@ -143,6 +154,7 @@ struct ConvertBinaryOp : public ConvertMaskedOp<SourceOp> {
 template <typename SourceOp, typename RegOp>
 struct ConvertUnaryOp : public ConvertMaskedOp<SourceOp> {
     using ConvertMaskedOp<SourceOp>::ConvertMaskedOp;
+    using ConvertMaskedOp<SourceOp>::applyPassthru;
 
     LogicalResult matchAndRewrite(
         vector::MaskOp maskOp, SourceOp maskedOp, ConversionPatternRewriter& rewriter) const override
@@ -159,7 +171,8 @@ struct ConvertUnaryOp : public ConvertMaskedOp<SourceOp> {
 
         Value destination = createRegTensor(rewriter, maskedOp.getLoc(), vectorType.getElementType());
         rewriter.create<RegOp>(maskedOp.getLoc(), destination, source, *mask);
-        rewriter.replaceOp(this->getReplacedOperation(maskOp, maskedOp), destination);
+        Value result = applyPassthru(maskOp, *mask, destination, maskedOp.getLoc(), rewriter);
+        rewriter.replaceOp(this->getReplacedOperation(maskOp, maskedOp), result);
         return success();
     }
 };
@@ -167,6 +180,7 @@ struct ConvertUnaryOp : public ConvertMaskedOp<SourceOp> {
 template <typename SourceOp, typename RegOp>
 struct ConvertVecScalarOp : public ConvertMaskedOp<SourceOp> {
     using ConvertMaskedOp<SourceOp>::ConvertMaskedOp;
+    using ConvertMaskedOp<SourceOp>::applyPassthru;
 
     LogicalResult matchAndRewrite(
         vector::MaskOp maskOp, SourceOp maskedOp, ConversionPatternRewriter& rewriter) const override
@@ -186,7 +200,8 @@ struct ConvertVecScalarOp : public ConvertMaskedOp<SourceOp> {
 
         Value destination = createRegTensor(rewriter, maskedOp.getLoc(), vectorType.getElementType());
         rewriter.create<RegOp>(maskedOp.getLoc(), destination, source, scalar, *mask);
-        rewriter.replaceOp(this->getReplacedOperation(maskOp, maskedOp), destination);
+        Value result = applyPassthru(maskOp, *mask, destination, maskedOp.getLoc(), rewriter);
+        rewriter.replaceOp(this->getReplacedOperation(maskOp, maskedOp), result);
         return success();
     }
 };
@@ -194,6 +209,7 @@ struct ConvertVecScalarOp : public ConvertMaskedOp<SourceOp> {
 template <typename SourceOp, typename RegOp>
 struct ConvertVecScalarDupOp : public ConvertMaskedOp<SourceOp> {
     using ConvertMaskedOp<SourceOp>::ConvertMaskedOp;
+    using ConvertMaskedOp<SourceOp>::applyPassthru;
 
     LogicalResult matchAndRewrite(
         vector::MaskOp maskOp, SourceOp maskedOp, ConversionPatternRewriter& rewriter) const override
@@ -216,7 +232,8 @@ struct ConvertVecScalarDupOp : public ConvertMaskedOp<SourceOp> {
 
         Value destination = createRegTensor(rewriter, maskedOp.getLoc(), vectorType.getElementType());
         rewriter.create<RegOp>(maskedOp.getLoc(), destination, source, duplicate, *mask);
-        rewriter.replaceOp(this->getReplacedOperation(maskOp, maskedOp), destination);
+        Value result = applyPassthru(maskOp, *mask, destination, maskedOp.getLoc(), rewriter);
+        rewriter.replaceOp(this->getReplacedOperation(maskOp, maskedOp), result);
         return success();
     }
 };

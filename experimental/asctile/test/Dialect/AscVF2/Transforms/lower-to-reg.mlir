@@ -80,9 +80,26 @@ func.func @lower_partial_width_masked_arithmetic(%arg0: vector<32xf32>, %arg1: v
   return %result : vector<32xf32>
 }
 
-// CHECK-LABEL: func.func @lower_dynamic_masked_arithmetic(%arg0: vector<4xi32>, %arg1: vector<4xi32>, %arg2: index) -> vector<4xi32>
-// CHECK: ascvf2.simple_mask_reg i32 dynamic %arg2 : !ascendc.mask_reg
-// CHECK: ascendc.add_reg {{.*}} : !ascendc.reg_tensor<i32>, !ascendc.reg_tensor<i32>, !ascendc.reg_tensor<i32>, !ascendc.mask_reg
+// CHECK-LABEL: func.func @lower_masked_arithmetic_with_passthru
+// CHECK: ascendc.add_reg
+// CHECK: ascendc.select_reg {{.+}} : !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
+// CHECK-NOT: vector.mask
+func.func @lower_masked_arithmetic_with_passthru(%arg0: vector<32xf32>, %arg1: vector<32xf32>, %arg2: vector<32xf32>, %arg3: vector<32xf32>) -> vector<32xf32> attributes {ascvf2.vector_func} {
+  %full = arith.addf %arg0, %arg1 : vector<32xf32>
+  %mask = vector.constant_mask [5] : vector<32xi1>
+  %result = vector.mask %mask, %arg3 { arith.addf %full, %arg2 : vector<32xf32> } : vector<32xi1> -> vector<32xf32>
+  return %result : vector<32xf32>
+}
+
+// CHECK-LABEL: func.func @lower_dynamic_masked_arithmetic(%arg0: vector<4xi32>, %arg1: vector<4xi32>, %arg2: index) -> vector<4xi32> attributes {ascvf2.vector_func} {
+// CHECK-NEXT: %0 = builtin.unrealized_conversion_cast %arg1 : vector<4xi32> to !ascendc.reg_tensor<i32>
+// CHECK-NEXT: %1 = builtin.unrealized_conversion_cast %arg0 : vector<4xi32> to !ascendc.reg_tensor<i32>
+// CHECK-NEXT: %2 = ascvf2.simple_mask_reg i32 dynamic %arg2 : !ascendc.mask_reg
+// CHECK-NEXT: %3 = ascendc.reg_tensor : <i32>
+// CHECK-NEXT: ascendc.add_reg %3, %1, %0, %2 : !ascendc.reg_tensor<i32>, !ascendc.reg_tensor<i32>, !ascendc.reg_tensor<i32>, !ascendc.mask_reg
+// CHECK-NEXT: %4 = builtin.unrealized_conversion_cast %3 : !ascendc.reg_tensor<i32> to vector<4xi32>
+// CHECK-NEXT: return %4 : vector<4xi32>
+// CHECK-NEXT: }
 // CHECK-NOT: vector.create_mask
 // CHECK-NOT: arith.index_cast
 // CHECK-NOT: vector.mask

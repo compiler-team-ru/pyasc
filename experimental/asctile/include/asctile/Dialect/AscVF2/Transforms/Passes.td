@@ -154,7 +154,10 @@ def RaiseVFFor : Pass<"ascvf2-raise-vf-for", "func::FuncOp"> {
   let summary = "Raise eligible SCF loops to EmitAsc VF loops";
   let description = [{
     Converts result-free scf.for operations inside emitasc.vec_scope with a constant zero lower bound and constant one
-    step to emitasc.vf_for. The loop body is moved without cloning and the upper-bound operand is preserved. Ineligible
+    step to emitasc.vf_for. Loops with a non-unit step are first normalized into unit-step loops over the chunk count
+    with the induction variable scaled by the original step. Loops whose block arguments are all register tensors are
+    raised as well: each carried register is initialized from its loop init value with a register copy and updated in
+    place of the yield. The loop body is moved without cloning and the upper-bound operand is preserved. Ineligible
     loops and loops outside a vector scope remain unchanged.
   }];
   let constructor = "mlir::ascvf2::createRaiseVFForPass()";
