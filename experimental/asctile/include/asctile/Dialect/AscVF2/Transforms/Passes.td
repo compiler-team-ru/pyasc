@@ -129,10 +129,10 @@ def MergeIntoTransfer : Pass<"ascvf2-merge-into-transfer", "func::FuncOp"> {
 def OutlineVFGroup : Pass<"ascvf2-outline-vf-group", "ModuleOp"> {
   let summary = "Outlines compatible consecutive pure operations into VF groups";
   let description = [{
-    Groups runs of supported pure elementwise operations and outlines each run into a private _vfN-suffixed vector
+    Groups runs of supported pure operations and outlines each run into a private _vfN-suffixed vector
     function marked ascvf2.vector_func. The original function keeps a call-only VF group. External operands become
-    function arguments, while arith constants are cloned into the function. Supported reductions may terminate a run
-    when their input is produced in the run.
+    function arguments, while arith constants are cloned into the function. Supported reductions may start or
+    terminate a run.
   }];
   let constructor = "mlir::ascvf2::createOutlineVFGroupPass()";
   let dependentDialects = ["ascvf2::AscVF2Dialect", "func::FuncDialect"];

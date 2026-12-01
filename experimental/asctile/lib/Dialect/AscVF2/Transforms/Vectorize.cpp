@@ -76,22 +76,6 @@ public:
         return rewriter.create<memref::AllocaOp>(op->getLoc(), ascvf2::getUBBufferType(type));
     }
 
-    Value createFlatBuffer(Operation* op, Value buffer)
-    {
-        auto bufferType = cast<MemRefType>(buffer.getType());
-        if (bufferType.getRank() == 1)
-            return buffer;
-
-        int64_t count = 1;
-        for (int64_t dimension : bufferType.getShape())
-            count *= dimension;
-        auto flatType = MemRefType::get(
-            {count}, bufferType.getElementType(), AffineMap::getMultiDimIdentityMap(1, op->getContext()),
-            bufferType.getMemorySpace());
-        return rewriter.create<memref::ReinterpretCastOp>(
-            op->getLoc(), flatType, buffer, 0, ArrayRef<int64_t>{count}, ArrayRef<int64_t>{1});
-    }
-
     ChunkContext createChunkContext(
         Operation* op, asctile::LocalTensorType resultType, unsigned vecWidth, unsigned hwWidth)
     {
@@ -115,27 +99,6 @@ public:
         }
         context.transferMap = AffineMap::get(
             resultType.getRank(), 0, rewriter.getAffineDimExpr(resultType.getRank() - 1), op->getContext());
-        context.inBounds = rewriter.getBoolArrayAttr({true});
-        return context;
-    }
-
-    ChunkContext createFlatContext(
-        Operation* op, asctile::LocalTensorType resultType, unsigned vecWidth, unsigned hwWidth)
-    {
-        ChunkContext context;
-        int64_t count = resultType.getNumElements();
-        auto chunkLoop = rewriter.create<affine::AffineForOp>(op->getLoc(), 0, count, vecWidth);
-        context.indices.push_back(chunkLoop.getInductionVar());
-        rewriter.setInsertionPointToStart(chunkLoop.getBody());
-        if (count % hwWidth != 0) {
-            AffineExpr remainingExpr = count - rewriter.getAffineDimExpr(0);
-            Value remaining = affine::makeComposedAffineApply(
-                rewriter, op->getLoc(), AffineMap::get(1, 0, remainingExpr, op->getContext()),
-                ArrayRef<OpFoldResult>{chunkLoop.getInductionVar()});
-            context.mask = rewriter.create<vector::CreateMaskOp>(
-                op->getLoc(), VectorType::get({vecWidth}, rewriter.getI1Type()), ArrayRef<OpFoldResult>{remaining});
-        }
-        context.transferMap = AffineMap::getMultiDimIdentityMap(1, op->getContext());
         context.inBounds = rewriter.getBoolArrayAttr({true});
         return context;
     }
@@ -172,7 +135,7 @@ struct ConvertElementwise : public ConversionPattern {
 
     LogicalResult matchAndRewrite(Operation* op, ArrayRef<Value>, ConversionPatternRewriter& rewriter) const override
     {
-        if (isa<asctile::BroadcastOp>(op))
+        if (isa<asctile::BroadcastOp, asctile::ReduceOp, asctile::ReduceAs1dOp>(op))
             return failure();
         if (!ascvf2::isVectorizableGroupOperation(op))
             return failure();
@@ -184,26 +147,18 @@ struct ConvertElementwise : public ConversionPattern {
         auto hwWidth = vfInfo.getVectorWidth(resultType.getElementType());
         if (failed(hwWidth) || *hwWidth == 0)
             return op->emitError("cannot derive a non-zero vector width for the operation element type");
-        int64_t elementCount = resultType.getNumElements();
-        bool shapePreserving = hasTrailingBroadcast(op);
-        auto vecWidth = std::min(
-            *hwWidth, shapePreserving ? static_cast<unsigned>(resultType.getShape().back()) :
-                                        static_cast<unsigned>(elementCount));
+        auto vecWidth = std::min(*hwWidth, static_cast<unsigned>(resultType.getShape().back()));
         auto vectorType = VectorType::get({vecWidth}, resultType.getElementType());
         Value dstBuf = adaptor.createDestination(op, resultType);
-        Value flatDestinationBuffer = adaptor.createFlatBuffer(op, dstBuf);
         SmallVector<Value, 4> operandValues;
         operandValues.reserve(op->getNumOperands());
         for (Value operand : op->getOperands()) {
             Value value = rewriter.getRemappedValue(operand);
             if (isa<asctile::LocalTensorType>(value.getType()))
                 value = adaptor.createBuffer(value);
-            if (isa<MemRefType>(value.getType()) && !shapePreserving)
-                value = adaptor.createFlatBuffer(op, value);
             operandValues.push_back(value);
         }
-        ChunkContext context = shapePreserving ? adaptor.createChunkContext(op, resultType, vecWidth, *hwWidth) :
-                                                 adaptor.createFlatContext(op, resultType, vecWidth, *hwWidth);
+        ChunkContext context = adaptor.createChunkContext(op, resultType, vecWidth, *hwWidth);
         Value padding =
             adaptor->create<arith::ConstantOp>(op->getLoc(), adaptor->getZeroAttr(resultType.getElementType()));
         SmallVector<Value, 4> vectorOperands;
@@ -217,7 +172,7 @@ struct ConvertElementwise : public ConversionPattern {
             vectorOperands.push_back(value);
         }
         Operation* maskedOp = adaptor.createMaskedOp(op, vectorOperands, vectorType, context.mask);
-        adaptor.createWrite(op, maskedOp->getResult(0), shapePreserving ? dstBuf : flatDestinationBuffer, context);
+        adaptor.createWrite(op, maskedOp->getResult(0), dstBuf, context);
         adaptor->setInsertionPoint(op);
         Value result = adaptor.createTensor(op, dstBuf, resultType);
         rewriter.replaceOp(op, result);
@@ -226,22 +181,6 @@ struct ConvertElementwise : public ConversionPattern {
 
 private:
     const VFInfo& vfInfo;
-
-    bool hasTrailingBroadcast(Operation* op) const
-    {
-        auto resultType = cast<asctile::LocalTensorType>(op->getResult(0).getType());
-        return llvm::any_of(op->getOperands(), [&](Value operand) {
-            auto broadcastOp = operand.getDefiningOp<asctile::BroadcastOp>();
-            if (!broadcastOp)
-                return false;
-            auto operandType = cast<asctile::LocalTensorType>(operand.getType());
-            auto sourceType = cast<asctile::LocalTensorType>(broadcastOp.getOperand().getType());
-            return operandType.getRank() == sourceType.getRank() && operandType.getRank() == resultType.getRank() &&
-                   operandType.getShape().drop_back() == sourceType.getShape().drop_back() &&
-                   operandType.getShape().drop_back() == resultType.getShape().drop_back() &&
-                   sourceType.getShape().back() == 1 && operandType.getShape().back() > 1;
-        });
-    }
 };
 
 struct ConvertBroadcast : public OpConversionPattern<asctile::BroadcastOp> {
@@ -265,28 +204,24 @@ struct ConvertBroadcast : public OpConversionPattern<asctile::BroadcastOp> {
         if (failed(hwWidth) || *hwWidth == 0)
             return op->emitError("cannot derive a non-zero vector width for the broadcast element type");
         bool scalarSource = sourceType.getNumElements() == 1;
-        auto vecWidth = std::min(
-            *hwWidth, static_cast<unsigned>(scalarSource ? resultType.getNumElements() : resultType.getShape().back()));
+        auto vecWidth = std::min(*hwWidth, static_cast<unsigned>(resultType.getShape().back()));
 
         auto vectorType = VectorType::get({vecWidth}, resultType.getElementType());
         Value dstBuf = adaptor.createDestination(op, resultType);
-        Value flatDestinationBuffer = scalarSource ? adaptor.createFlatBuffer(op, dstBuf) : dstBuf;
         Value sourceTensor = rewriter.getRemappedValue(op.getOperand());
         Value srcBuf = adaptor.createBuffer(sourceTensor);
-        if (scalarSource)
-            srcBuf = adaptor.createFlatBuffer(op, srcBuf);
-        ChunkContext context = scalarSource ? adaptor.createFlatContext(op, resultType, vecWidth, *hwWidth) :
-                                              adaptor.createChunkContext(op, resultType, vecWidth, *hwWidth);
+        ChunkContext context = adaptor.createChunkContext(op, resultType, vecWidth, *hwWidth);
         Value padding =
             adaptor->create<arith::ConstantOp>(op.getLoc(), adaptor->getZeroAttr(resultType.getElementType()));
 
         if (scalarSource) {
-            AffineMap broadcastMap = AffineMap::get(1, 0, getAffineConstantExpr(0, op.getContext()));
-            Value sourceIndex = adaptor->create<arith::ConstantIndexOp>(op->getLoc(), 0);
+            SmallVector<Value> sourceIndices(
+                sourceType.getRank(), adaptor->create<arith::ConstantIndexOp>(op->getLoc(), 0));
+            AffineMap broadcastMap = AffineMap::get(sourceType.getRank(), 0, getAffineConstantExpr(0, op.getContext()));
             Value broadcastVector = rewriter.create<vector::TransferReadOp>(
-                op->getLoc(), vectorType, srcBuf, ValueRange{sourceIndex}, AffineMapAttr::get(broadcastMap), padding,
-                Value{}, context.inBounds);
-            adaptor.createWrite(op, broadcastVector, flatDestinationBuffer, context);
+                op->getLoc(), vectorType, srcBuf, sourceIndices, AffineMapAttr::get(broadcastMap), padding, Value{},
+                context.inBounds);
+            adaptor.createWrite(op, broadcastVector, dstBuf, context);
 
             adaptor->setInsertionPoint(op);
             Value result = adaptor.createTensor(op, dstBuf, resultType);
@@ -401,35 +336,6 @@ Value createReduced(
         asctile::ReduceKindAttr::get(rewriter.getContext(), reduction.kind));
 }
 
-Value createFlatAcc(
-    Operation* op, const ascvf2::ReductionInfo& reduction, Value srcBuf, Value padding, VectorType vectorType,
-    unsigned hwWidth, Value accumulator, ConversionPatternRewriter& rewriter)
-{
-    Location loc = op->getLoc();
-    int64_t elementCount = reduction.inputType.getNumElements();
-    auto chunkLoop =
-        rewriter.create<affine::AffineForOp>(loc, 0, elementCount, vectorType.getDimSize(0), ValueRange{accumulator});
-    rewriter.setInsertionPointToStart(chunkLoop.getBody());
-    Value chunk = chunkLoop.getInductionVar();
-    Value mask;
-    if (elementCount % hwWidth != 0) {
-        AffineExpr remainingExpr = elementCount - rewriter.getAffineDimExpr(0);
-        Value remaining = affine::makeComposedAffineApply(
-            rewriter, loc, AffineMap::get(1, 0, remainingExpr, op->getContext()), ArrayRef<OpFoldResult>{chunk});
-        mask = rewriter.create<vector::CreateMaskOp>(
-            loc, VectorType::get({vectorType.getDimSize(0)}, rewriter.getI1Type()), ArrayRef<OpFoldResult>{remaining});
-    }
-    AffineMap readMap = AffineMap::getMultiDimIdentityMap(1, op->getContext());
-    Value value = rewriter.create<vector::TransferReadOp>(
-        loc, vectorType, srcBuf, ValueRange{chunk}, readMap, padding, mask, rewriter.getBoolArrayAttr({true}));
-    Operation* accOp = createAcc(rewriter, loc, reduction.kind, chunkLoop.getRegionIterArgs()[0], value);
-    Operation* maskedAcc =
-        mask ? vector::maskOperation(rewriter, accOp, mask, chunkLoop.getRegionIterArgs()[0]) : accOp;
-    rewriter.create<affine::AffineYieldOp>(loc, ValueRange{maskedAcc->getResult(0)});
-    rewriter.setInsertionPointAfter(chunkLoop);
-    return chunkLoop.getResult(0);
-}
-
 Value vectorizeReduce(
     Operation* op, const ascvf2::ReductionInfo& reduction, const VFInfo& vfInfo, ConversionPatternRewriter& rewriter)
 {
@@ -440,42 +346,52 @@ Value vectorizeReduce(
     auto hwWidth = vfInfo.getVectorWidth(inputType.getElementType());
     Attribute neutral = getNeutral(reduction.kind, inputType.getElementType());
     assert(succeeded(hwWidth) && *hwWidth != 0 && neutral);
-    bool flattenInput = reduction.mode == ascvf2::ReductionMode::AllElements;
-    int64_t elementCount = inputType.getNumElements();
-    auto vecWidth =
-        std::min(*hwWidth, static_cast<unsigned>(flattenInput ? elementCount : inputType.getShape().back()));
+    bool reduceAllElements = reduction.mode == ascvf2::ReductionMode::AllElements;
+    auto vecWidth = std::min(*hwWidth, static_cast<unsigned>(inputType.getShape().back()));
 
     auto vectorType = VectorType::get({vecWidth}, inputType.getElementType());
-    Value acc = adaptor->create<arith::ConstantOp>(loc, SplatElementsAttr::get(vectorType, neutral));
     Value sourceTensor = rewriter.getRemappedValue(reduction.operand);
     Value srcBuf = adaptor.createBuffer(sourceTensor);
-    if (flattenInput)
-        srcBuf = adaptor.createFlatBuffer(op, srcBuf);
     Value dstBuf = adaptor.createDestination(op, reduction.resultType);
     Value padding = adaptor->create<arith::ConstantOp>(loc, cast<TypedAttr>(neutral));
+    Value acc = adaptor->create<arith::ConstantOp>(loc, SplatElementsAttr::get(vectorType, neutral));
 
-    if (reduction.mode == ascvf2::ReductionMode::FinalAxis) {
-        SmallVector<Value> leadingIndices;
-        for (int64_t dimension : inputType.getShape().drop_back()) {
-            auto loop = rewriter.create<affine::AffineForOp>(loc, 0, dimension, 1);
-            rewriter.setInsertionPointToStart(loop.getBody());
-            leadingIndices.push_back(loop.getInductionVar());
+    SmallVector<affine::AffineForOp> leadingLoops;
+    SmallVector<Value> leadingIndices;
+    for (int64_t dimension : inputType.getShape().drop_back()) {
+        auto loop = rewriter.create<affine::AffineForOp>(
+            loc, 0, dimension, 1, reduceAllElements ? ValueRange{acc} : ValueRange{});
+        rewriter.setInsertionPointToStart(loop.getBody());
+        leadingLoops.push_back(loop);
+        leadingIndices.push_back(loop.getInductionVar());
+        if (reduceAllElements)
+            acc = loop.getRegionIterArgs()[0];
+    }
+
+    Value chunkAcc =
+        createChunkAcc(op, reduction, srcBuf, padding, vectorType, *hwWidth, acc, leadingIndices, rewriter);
+
+    if (reduceAllElements) {
+        for (auto loop : llvm::reverse(leadingLoops)) {
+            rewriter.create<affine::AffineYieldOp>(loc, ValueRange{chunkAcc});
+            rewriter.setInsertionPointAfter(loop);
+            chunkAcc = loop.getResult(0);
         }
-        Value chunkAcc =
-            createChunkAcc(op, reduction, srcBuf, padding, vectorType, *hwWidth, acc, leadingIndices, rewriter);
+    }
+
+    Value reduced = createReduced(op, reduction, chunkAcc, rewriter);
+    if (reduceAllElements) {
+        auto resultType = reduction.resultType;
+        AffineMap writeMap = AffineMap::get(
+            resultType.getRank(), 0, rewriter.getAffineDimExpr(resultType.getRank() - 1), op->getContext());
+        SmallVector<Value> writeIndices(resultType.getRank(), rewriter.create<arith::ConstantIndexOp>(loc, 0));
+        rewriter.create<vector::TransferWriteOp>(
+            loc, reduced, dstBuf, writeIndices, AffineMapAttr::get(writeMap), rewriter.getBoolArrayAttr({true}));
+    } else {
         AffineMap writeMap = AffineMap::get(
             inputType.getRank(), 0, rewriter.getAffineDimExpr(inputType.getRank() - 1), op->getContext());
         SmallVector<Value> writeIndices(leadingIndices.begin(), leadingIndices.end());
         writeIndices.push_back(rewriter.create<arith::ConstantIndexOp>(loc, 0));
-        Value reduced = createReduced(op, reduction, chunkAcc, rewriter);
-        rewriter.create<vector::TransferWriteOp>(
-            loc, reduced, dstBuf, writeIndices, AffineMapAttr::get(writeMap), rewriter.getBoolArrayAttr({true}));
-    } else {
-        Value flatAcc = createFlatAcc(op, reduction, srcBuf, padding, vectorType, *hwWidth, acc, rewriter);
-
-        AffineMap writeMap = AffineMap::get(1, 0, rewriter.getAffineDimExpr(0), op->getContext());
-        SmallVector<Value> writeIndices{rewriter.create<arith::ConstantIndexOp>(loc, 0)};
-        Value reduced = createReduced(op, reduction, flatAcc, rewriter);
         rewriter.create<vector::TransferWriteOp>(
             loc, reduced, dstBuf, writeIndices, AffineMapAttr::get(writeMap), rewriter.getBoolArrayAttr({true}));
     }

@@ -90,6 +90,16 @@ func.func @do_not_outline_reduction_without_producer(%arg0: tensor<128xf32, #asc
   return %0 : tensor<1xf32, #asctile.local<UB>>
 }
 
+// CHECK-LABEL: func.func @outline_keep_dims_reduction_with_broadcast(%arg0: tensor<2x128xf32, #asctile.local<UB>>) -> tensor<2x128xf32, #asctile.local<UB>> {
+// CHECK: ascvf2.vf_group {
+// CHECK: func.call @outline_keep_dims_reduction_with_broadcast_vf1(
+// CHECK: ascvf2.yield
+func.func @outline_keep_dims_reduction_with_broadcast(%arg0: tensor<2x128xf32, #asctile.local<UB>>) -> tensor<2x128xf32, #asctile.local<UB>> {
+  %0 = arith.addf %arg0, %arg0 : tensor<2x128xf32, #asctile.local<UB>>
+  %1 = asctile.reduce_as_1d <max> %0 : tensor<2x128xf32, #asctile.local<UB>>, tensor<1x1xf32, #asctile.local<UB>>
+  %2 = asctile.broadcast %1 : tensor<1x1xf32, #asctile.local<UB>> to tensor<2x128xf32, #asctile.local<UB>>
+  return %2 : tensor<2x128xf32, #asctile.local<UB>>
+}
 // CHECK-LABEL: func.func private @split(%arg0: tensor<128xf32, #asctile.local<UB>>) -> tensor<128xf32, #asctile.local<UB>> {
 func.func private @split(%arg0: tensor<128xf32, #asctile.local<UB>>) -> tensor<128xf32, #asctile.local<UB>> {
   return %arg0 : tensor<128xf32, #asctile.local<UB>>

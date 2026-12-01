@@ -30,26 +30,6 @@ using namespace mlir;
 
 namespace {
 
-bool isCompatibleReductionSink(Operation* op, ArrayRef<Operation*> producers)
-{
-    auto reduction = ascvf2::getSupportedReductionInfo(op);
-    if (!reduction)
-        return false;
-
-    Operation* producer = reduction->operand.getDefiningOp();
-    return producer && llvm::is_contained(producers, producer);
-}
-
-bool isCompatibleReductionPrefix(Operation* op)
-{
-    if (!ascvf2::getSupportedReductionInfo(op))
-        return false;
-    return llvm::any_of(op->getResult(0).getUses(), [&](OpOperand& use) {
-        auto broadcastOp = dyn_cast<asctile::BroadcastOp>(use.getOwner());
-        return broadcastOp && ascvf2::isVectorizableGroupOperation(broadcastOp);
-    });
-}
-
 SmallVector<SmallVector<Operation*>> findConsecutiveOperations(Block* block)
 {
     SmallVector<SmallVector<Operation*>> chains;
@@ -62,14 +42,6 @@ SmallVector<SmallVector<Operation*>> findConsecutiveOperations(Block* block)
 
     for (auto& op : *block) {
         if (ascvf2::isVectorizableGroupOperation(&op)) {
-            chain.push_back(&op);
-            continue;
-        }
-        if (chain.empty() && isCompatibleReductionPrefix(&op)) {
-            chain.push_back(&op);
-            continue;
-        }
-        if (!chain.empty() && isCompatibleReductionSink(&op, chain)) {
             chain.push_back(&op);
             continue;
         }

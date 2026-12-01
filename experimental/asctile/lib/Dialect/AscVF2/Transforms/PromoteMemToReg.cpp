@@ -54,15 +54,18 @@ void handleRead(
             auto readType = operation.getVectorType();
             if (!writeType || writeType.getRank() != 1 || writeType.getDimSize(0) != 1 || readType.getRank() != 1 ||
                 readType.getDimSize(0) <= 1 || writeType.getElementType() != readType.getElementType() ||
-                write.descriptor.mask || descriptor.mask || write.descriptor.indices.size() != 1 ||
-                descriptor.indices.size() != 1 || write.descriptor.indices.front() != descriptor.indices.front() ||
+                write.descriptor.mask || descriptor.mask || write.descriptor.indices.empty() ||
+                write.descriptor.indices.size() != descriptor.indices.size() ||
+                !llvm::equal(write.descriptor.indices, descriptor.indices) ||
                 !llvm::equal(write.descriptor.inBounds, descriptor.inBounds))
                 continue;
 
+            unsigned rank = descriptor.indices.size();
             AffineMap readMap = operation.getPermutationMap();
             if (readMap.getNumResults() != 1 || !isa<AffineConstantExpr>(readMap.getResult(0)) ||
                 cast<AffineConstantExpr>(readMap.getResult(0)).getValue() != 0 ||
-                write.descriptor.permutationMap != AffineMap::getMultiDimIdentityMap(1, operation.getContext()))
+                write.descriptor.permutationMap !=
+                    AffineMap::get(rank, 0, getAffineDimExpr(rank - 1, operation.getContext())))
                 continue;
 
             rewriter.setInsertionPoint(operation);

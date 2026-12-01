@@ -51,6 +51,8 @@ bool isSupportedBroadcastOperation(Operation* op)
         !sourceType.hasStaticShape() || !resultType.hasStaticShape() ||
         sourceType.getElementType() != resultType.getElementType())
         return false;
+    if (sourceType.getNumElements() == 1)
+        return true;
     if (sourceType.getShape().back() != 1)
         return false;
     unsigned resultOffset = resultType.getRank() - sourceType.getRank();
@@ -101,6 +103,8 @@ bool isSupportedElementwiseOperation(Operation* op)
 
 bool isVectorizableGroupOperation(Operation* op)
 {
+    if (getSupportedReductionInfo(op))
+        return true;
     if (isSupportedBroadcastOperation(op))
         return isPure(op);
     if (!isSupportedElementwiseOperation(op) || !isPure(op) || op->getNumResults() != 1 || op->getNumOperands() == 0)
@@ -191,7 +195,7 @@ std::optional<ReductionInfo> getSupportedReductionInfo(Operation* operation)
     if (auto reduceOp = dyn_cast<asctile::ReduceAs1dOp>(operation)) {
         auto inputType = dyn_cast<asctile::LocalTensorType>(reduceOp.getOperand().getType());
         auto resultType = dyn_cast<asctile::LocalTensorType>(reduceOp.getResult().getType());
-        if (!inputType || !resultType || resultType.getShape() != ArrayRef<int64_t>{1})
+        if (!inputType || !resultType || resultType.getRank() == 0 || resultType.getNumElements() != 1)
             return std::nullopt;
         return getSupportedReductionInfo(
             reduceOp.getKind(), reduceOp.getOperand(), inputType, resultType, ReductionMode::AllElements);

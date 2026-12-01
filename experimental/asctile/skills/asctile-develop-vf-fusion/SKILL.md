@@ -60,9 +60,10 @@ Pipeline order is defined in `experimental/asctile/python/asctile/runtime/compil
 
 - Hardware width is `vector_bytes / element_size`; vector bytes default to `256` and may be set by
   `asc.vf_vec_len`.
-- Ordinary elementwise local tensors flatten to one-dimensional maximum-width vectors to reduce loop iterations.
-- A trailing-axis broadcast with multiple distinct source values preserves row shape so producer and row-aware
-  consumer can fuse.
+- Elementwise operations lower into nested loops over leading dimensions plus a chunk loop over the last axis,
+  matching the reduction structure so consecutive operations can fuse.
+- Broadcasts lower into the same nested loop structure. A scalar-source broadcast reads its single element with a
+  constant index inside the chunk loop; `HoistTransferRead` hoists that invariant read out of the loop.
 - Reductions accumulate in maximum-width vectors, then `ascvf2.reduce` to `vector<1>`.
 - Partial tails use `vector.create_mask` or `vector.constant_mask`. Full masks use a `CreateMask` enum pattern when
   representable and `UpdateMask` otherwise.
