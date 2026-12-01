@@ -51,6 +51,16 @@ def test_full_infer_float_dtype(jit_test, mock_launch):
     assert mock_launch.call_count == 1
 
 
+def test_full_with_runtime_value_dtype_inference(jit_test, mock_launch):
+
+    @jit_test
+    def kernel(value):
+        asctile.full([32], value)
+
+    kernel[1](MockValue(asctile.int32))
+    assert mock_launch.call_count == 1
+
+
 @pytest.mark.parametrize("dtype", valid_dtypes)
 def test_zeros(jit_test, mock_launch, dtype):
 
