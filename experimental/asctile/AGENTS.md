@@ -133,7 +133,7 @@ asctile.copy_out(local_tensor, global_tensor, offsets=[base])
 # Reductions: reduce_sum, reduce_max, reduce_min, reduce_prod (with axes, keep_dims)
 # Methods: local_tensor.sum(), local_tensor.max(), etc.
 # Shape: reshape, broadcast_to, expand_dims, squeeze
-# Creation: full(shape, value), zeros(shape), full_like, zeros_like
+# Creation: full(shape, value), zeros(shape), full_like, zeros_like, arange(size, start, step)
 # Advanced: matmul(a, b), where(mask, src0, src1)
 # Atomics: atomic_add, atomic_max, atomic_min
 

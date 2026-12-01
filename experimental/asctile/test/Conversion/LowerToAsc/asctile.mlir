@@ -430,3 +430,95 @@ func.func @lower_inline(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: tensor<?x?x
   asctile.inline "123 $0;" %arg0, %arg1, %arg2, %arg3 : memref<*xf32, 22>, i32, tensor<?x?x32xf32, #asctile.global>, tensor<32xf32, #asctile.local<UB>>
   return
 }
+
+// CHECK-LABEL: func.func @lower_arange_runtime(%arg0: f32, %arg1: f32) -> tensor<64xf32, #asctile.local<UB>> {
+// CHECK: %0 = arith.cmpf olt, %arg1, %cst : f32
+// CHECK-NEXT: %1 = scf.if %0 -> (!ascendc.local_tensor<64xf32>) {
+// CHECK-NEXT: %3 = ascendc.local_tensor_auto veccalc() : <64xf32>
+// CHECK-NEXT: ascendc.arange %3, %cst, %cst_0, %c64_i32 : !ascendc.local_tensor<64xf32>, f32, f32, i32
+// CHECK-NEXT: %4 = ascendc.local_tensor_auto veccalc() : <64xf32>
+// CHECK-NEXT: ascendc.muls_l2 %4, %3, %arg1, %c64_i64 : !ascendc.local_tensor<64xf32>, !ascendc.local_tensor<64xf32>, f32, i64
+// CHECK-NEXT: %5 = ascendc.local_tensor_auto veccalc() : <64xf32>
+// CHECK-NEXT: ascendc.adds_l2 %5, %4, %arg0, %c64_i64 : !ascendc.local_tensor<64xf32>, !ascendc.local_tensor<64xf32>, f32, i64
+// CHECK-NEXT: scf.yield %5 : !ascendc.local_tensor<64xf32>
+// CHECK-NEXT: } else {
+// CHECK-NEXT: %3 = ascendc.local_tensor_auto veccalc() : <64xf32>
+// CHECK-NEXT: ascendc.arange %3, %arg0, %arg1, %c64_i32 : !ascendc.local_tensor<64xf32>, f32, f32, i32
+// CHECK-NEXT: scf.yield %3 : !ascendc.local_tensor<64xf32>
+// CHECK-NEXT: }
+// CHECK-NEXT: %2 = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<64xf32> to tensor<64xf32, #asctile.local<UB>>
+// CHECK-NEXT: return %2 : tensor<64xf32, #asctile.local<UB>>
+// CHECK-NEXT:}
+func.func @lower_arange_runtime(%arg0: f32, %arg1: f32) -> tensor<64xf32, #asctile.local<UB>> {
+  %0 = asctile.arange %arg0, %arg1 : tensor<64xf32, #asctile.local<UB>>
+  return %0 : tensor<64xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @lower_arange_neg_step() -> tensor<8xf32, #asctile.local<UB>> {
+// CHECK-NOT: scf.if
+// CHECK: %0 = ascendc.local_tensor_auto veccalc() : <8xf32>
+// CHECK-NEXT: ascendc.arange %0, %cst_1, %cst, %c8_i32 : !ascendc.local_tensor<8xf32>, f32, f32, i32
+// CHECK-NEXT: %1 = ascendc.local_tensor_auto veccalc() : <8xf32>
+// CHECK-NEXT: ascendc.muls_l2 %1, %0, %cst_0, %c8_i64 : !ascendc.local_tensor<8xf32>, !ascendc.local_tensor<8xf32>, f32, i64
+// CHECK-NEXT: %2 = ascendc.local_tensor_auto veccalc() : <8xf32>
+// CHECK-NEXT: ascendc.adds_l2 %2, %1, %cst, %c8_i64 : !ascendc.local_tensor<8xf32>, !ascendc.local_tensor<8xf32>, f32, i64
+// CHECK-NEXT: %3 = builtin.unrealized_conversion_cast %2 : !ascendc.local_tensor<8xf32> to tensor<8xf32, #asctile.local<UB>>
+// CHECK-NEXT: return %3 : tensor<8xf32, #asctile.local<UB>>
+// CHECK-NEXT:}
+func.func @lower_arange_neg_step() -> tensor<8xf32, #asctile.local<UB>> {
+  %start = arith.constant 1.000000e+00 : f32
+  %step = arith.constant -2.000000e+00 : f32
+  %0 = asctile.arange %start, %step : tensor<8xf32, #asctile.local<UB>>
+  return %0 : tensor<8xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @lower_arange_pos_step() -> tensor<8xf32, #asctile.local<UB>> {
+// CHECK-NOT: scf.if
+// CHECK: %0 = ascendc.local_tensor_auto veccalc() : <8xf32>
+// CHECK-NEXT: ascendc.arange %0, %cst, %cst_0, %c8_i32 : !ascendc.local_tensor<8xf32>, f32, f32, i32
+// CHECK-NEXT: %1 = builtin.unrealized_conversion_cast %0 : !ascendc.local_tensor<8xf32> to tensor<8xf32, #asctile.local<UB>>
+// CHECK-NEXT: return %1 : tensor<8xf32, #asctile.local<UB>>
+// CHECK-NEXT:}
+func.func @lower_arange_pos_step() -> tensor<8xf32, #asctile.local<UB>> {
+  %start = arith.constant 1.000000e+00 : f32
+  %step = arith.constant 2.000000e+00 : f32
+  %0 = asctile.arange %start, %step : tensor<8xf32, #asctile.local<UB>>
+  return %0 : tensor<8xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @lower_arange_zero_step() -> tensor<8xf32, #asctile.local<UB>> {
+// CHECK-NOT: scf.if
+// CHECK: %0 = ascendc.local_tensor_auto veccalc() : <8xf32>
+// CHECK-NEXT: ascendc.arange %0, %cst, %cst_0, %c8_i32 : !ascendc.local_tensor<8xf32>, f32, f32, i32
+// CHECK-NEXT: %1 = builtin.unrealized_conversion_cast %0 : !ascendc.local_tensor<8xf32> to tensor<8xf32, #asctile.local<UB>>
+// CHECK-NEXT: return %1 : tensor<8xf32, #asctile.local<UB>>
+// CHECK-NEXT:}
+func.func @lower_arange_zero_step() -> tensor<8xf32, #asctile.local<UB>> {
+  %start = arith.constant 7.000000e+00 : f32
+  %step = arith.constant 0.000000e+00 : f32
+  %0 = asctile.arange %start, %step : tensor<8xf32, #asctile.local<UB>>
+  return %0 : tensor<8xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @lower_arange_runtime_i32(%arg0: i32, %arg1: i32) -> tensor<64xi32, #asctile.local<UB>> {
+// CHECK: %0 = arith.cmpi slt, %arg1, %c0_i32 : i32
+// CHECK-NEXT: %1 = scf.if %0 -> (!ascendc.local_tensor<64xi32>) {
+// CHECK-NEXT: %3 = ascendc.local_tensor_auto veccalc() : <64xi32>
+// CHECK-NEXT: ascendc.arange %3, %c0_i32, %c1_i32, %c64_i32 : !ascendc.local_tensor<64xi32>, i32, i32, i32
+// CHECK-NEXT: %4 = ascendc.local_tensor_auto veccalc() : <64xi32>
+// CHECK-NEXT: ascendc.muls_l2 %4, %3, %arg1, %c64_i64 : !ascendc.local_tensor<64xi32>, !ascendc.local_tensor<64xi32>, i32, i64
+// CHECK-NEXT: %5 = ascendc.local_tensor_auto veccalc() : <64xi32>
+// CHECK-NEXT: ascendc.adds_l2 %5, %4, %arg0, %c64_i64 : !ascendc.local_tensor<64xi32>, !ascendc.local_tensor<64xi32>, i32, i64
+// CHECK-NEXT: scf.yield %5 : !ascendc.local_tensor<64xi32>
+// CHECK-NEXT: } else {
+// CHECK-NEXT: %3 = ascendc.local_tensor_auto veccalc() : <64xi32>
+// CHECK-NEXT: ascendc.arange %3, %arg0, %arg1, %c64_i32 : !ascendc.local_tensor<64xi32>, i32, i32, i32
+// CHECK-NEXT: scf.yield %3 : !ascendc.local_tensor<64xi32>
+// CHECK-NEXT: }
+// CHECK-NEXT: %2 = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<64xi32> to tensor<64xi32, #asctile.local<UB>>
+// CHECK-NEXT: return %2 : tensor<64xi32, #asctile.local<UB>>
+// CHECK-NEXT:}
+func.func @lower_arange_runtime_i32(%arg0: i32, %arg1: i32) -> tensor<64xi32, #asctile.local<UB>> {
+  %0 = asctile.arange %arg0, %arg1 : tensor<64xi32, #asctile.local<UB>>
+  return %0 : tensor<64xi32, #asctile.local<UB>>
+}

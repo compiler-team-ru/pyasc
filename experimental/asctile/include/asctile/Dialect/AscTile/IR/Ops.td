@@ -33,6 +33,15 @@ def AccumulatorOp : AscTile_Op<"accumulator"> {
   let hasVerifier = 1;
 }
 
+def ArangeOp : AscTile_Op<"arange", [AllTypesMatch<["start", "step"]>, Pure,
+  ShapedMatchElemType<"result", "start">, ShapedMatchElemType<"result", "step">]> {
+  let summary = "Create a 1D tensor with an arithmetic sequence";
+  let arguments = (ins AscTile_Numeric:$start, AscTile_Numeric:$step);
+  let results = (outs LocalTensorOfRankAndType<[1], [I16, I32, I64, F16, F32]>:$result);
+  let assemblyFormat = "$start `,` $step attr-dict `:` type($result)";
+  let hasVerifier = 1;
+}
+
 def BindScaleOp : AscTile_Op<"bind_scale", [AllElementTypesMatch<["base", "result"]>, Pure]> {
   let summary = "Bind together tensor and scale for scaled matmul";
   let arguments = (ins LocalTensorOfRankAndType<[2], [F8E5M2, F8E4M3FN]>:$base,

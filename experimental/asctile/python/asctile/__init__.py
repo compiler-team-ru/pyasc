@@ -88,6 +88,7 @@ from .language.binary_ops import (
     sub,
 )
 from .language.creation_ops import (
+    arange,
     cast,
     concat,
     full,
@@ -217,6 +218,7 @@ __all__ += [
     "right_shift",
     "sub",
     # .language.creation_ops
+    "arange",
     "cast",
     "concat",
     "full",

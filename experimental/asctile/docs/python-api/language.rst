@@ -53,6 +53,7 @@ Creation operations
     :toctree: generated
     :nosignatures:
 
+    arange
     cast
     concat
     full

@@ -190,3 +190,36 @@ func.func @cv_strategy_yield_rank_mismatch(%arg0: tensor<32xf32, #asctile.local<
   }
   return %0 : tensor<1x32xf32, #asctile.local<UB>>
 }
+
+// -----
+
+func.func @arange_rank_not_one(%start: f32, %step: f32) -> tensor<2x4xf32, #asctile.local<UB>> {
+  // expected-error@below {{of ranks 1}}
+  %0 = asctile.arange %start, %step : tensor<2x4xf32, #asctile.local<UB>>
+  return %0 : tensor<2x4xf32, #asctile.local<UB>>
+}
+
+// -----
+
+func.func @arange_invalid_location(%start: f32, %step: f32) -> tensor<4xf32, #asctile.local<L1>> {
+  // expected-error@below {{op result must be in UB}}
+  %0 = asctile.arange %start, %step : tensor<4xf32, #asctile.local<L1>>
+  return %0 : tensor<4xf32, #asctile.local<L1>>
+}
+
+// -----
+
+func.func @arange_unsupported_dtype(%start: i8, %step: i8) -> tensor<4xi8, #asctile.local<UB>> {
+  // expected-error@below {{must be local tensor of 16-bit signless integer or 32-bit signless integer or 64-bit signless integer or 16-bit float or 32-bit float values of ranks 1}}
+  %0 = asctile.arange %start, %step : tensor<4xi8, #asctile.local<UB>>
+  return %0 : tensor<4xi8, #asctile.local<UB>>
+}
+
+// -----
+
+// expected-note@below {{prior use here}}
+func.func @arange_start_step_type_mismatch(%start: f32, %step: i32) -> tensor<4xf32, #asctile.local<UB>> {
+  // expected-error@below {{use of value '%step' expects different type than prior uses: 'f32' vs 'i32'}}
+  %0 = asctile.arange %start, %step : tensor<4xf32, #asctile.local<UB>>
+  return %0 : tensor<4xf32, #asctile.local<UB>>
+}

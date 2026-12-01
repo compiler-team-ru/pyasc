@@ -13,6 +13,7 @@
 
 include "Adv/Activation.td"
 include "Adv/Broadcast.td"
+include "Adv/Index.td"
 include "Adv/Kfc.td"
 include "Adv/Math.td"
 include "Adv/Matmul.td"

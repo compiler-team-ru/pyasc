@@ -231,7 +231,7 @@ For 2D and higher tiles in `UB`, the last dimension must be aligned to 32 bytes.
 | Unary math and normalization | `abs`, `ceil`, `floor`, `negative`, `relu`, `sqrt`, `rsqrt`, `exp`, `exp2`, `log`, `log2`, trigonometric/hyperbolic functions, `erf`, `softmax`, `rms_norm`, `layer_norm`, `bitwise_not` |
 | Reductions | `reduce_sum`, `reduce_max`, `reduce_min`, `reduce_prod`; `sum`, `max`, `min`, and `prod` methods with optional axes and `keep_dims` |
 | Shape | `broadcast_shapes`, `broadcast_tensors`, `broadcast_to`, `reshape`, `ravel`, `expand_dims`, `squeeze`, `transpose` |
-| Creation and casts | `full`, `full_like`, `zeros`, `zeros_like`, `zeros_acc`, `concat`, `cast`, `LocalTensor.to` |
+| Creation and casts | `arange`, `full`, `full_like`, `zeros`, `zeros_like`, `zeros_acc`, `concat`, `cast`, `LocalTensor.to` |
 | Matrix multiplication | `matmul`, `matmul_acc`; `zeros_acc` creates the L0C accumulator and can initialize it with a `BT` bias |
 | Masking and selection | `mask`, `where` |
 | Atomics | `atomic_add`, `atomic_max`, `atomic_min` |

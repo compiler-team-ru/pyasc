@@ -310,6 +310,17 @@ def full_like(input: LocalTensor, value: Union[int, float, np.generic]) -> Local
 
 
 @override
+def arange(size: int, start: Union[int, float, np.generic] = 0, step: Union[int, float, np.generic] = 1,
+           dtype: Optional[DataType] = None) -> LocalTensor:
+    if dtype is None:
+        is_float = isinstance(start, (float, np.floating)) or isinstance(step, (float, np.floating))
+        dtype = DataType("float32") if is_float else DataType("int32")
+    np_dtype = dtype_to_numpy(dtype)
+    data = np.asarray(start, dtype=np_dtype) + np.arange(size, dtype=np_dtype) * np.asarray(step, dtype=np_dtype)
+    return LocalTensor(data.astype(np_dtype))
+
+
+@override
 def zeros(shape: Iterable[int], dtype: DataType = DataType("int32")) -> LocalTensor:
     return full(shape, 0, dtype)
 
