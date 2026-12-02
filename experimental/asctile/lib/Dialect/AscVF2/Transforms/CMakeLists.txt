@@ -11,6 +11,7 @@ add_mlir_dialect_library(AscVF2Transforms
   ShrinkVFSignature.cpp
   FuseVFLoops.cpp
   HoistRegTensor.cpp
+  HoistTransferRead.cpp
   DropDeadWrite.cpp
   MergeIntoTransfer.cpp
   InsertVFSync.cpp

@@ -27,6 +27,7 @@ std::unique_ptr<Pass> createEraseBarrierPass();
 std::unique_ptr<Pass> createExpandSimpleMaskRegPass();
 std::unique_ptr<Pass> createFuseVFLoopsPass();
 std::unique_ptr<Pass> createHoistRegTensorPass();
+std::unique_ptr<Pass> createHoistTransferReadPass();
 std::unique_ptr<Pass> createInsertVFSyncPass();
 std::unique_ptr<Pass> createLegalizeVFGroupPass();
 std::unique_ptr<Pass> createLowerToRegPass();

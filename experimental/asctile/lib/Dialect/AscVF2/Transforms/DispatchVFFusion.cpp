@@ -58,6 +58,7 @@ void addPasses(mlir::OpPassManager& pm, int repeatTimes)
         pm.addPass(ascvf2::createDropDeadWritePass());
         pm.addPass(ascvf2::createMergeIntoTransferPass());
         pm.addPass(createLoopInvariantCodeMotionPass());
+        pm.addPass(ascvf2::createHoistTransferReadPass());
     }
     pm.addPass(createCanonicalizerPass());
     pm.addPass(createCSEPass());

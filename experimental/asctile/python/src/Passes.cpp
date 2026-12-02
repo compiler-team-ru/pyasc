@@ -157,6 +157,7 @@ void defineAscVF2Passes(py::module& mod)
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_expand_simple_mask_reg", createExpandSimpleMaskRegPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_fuse_vf_loops", createFuseVFLoopsPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_hoist_reg_tensor", createHoistRegTensorPass);
+    DEFINE_ADD_PASS_ON(func::FuncOp, "add_hoist_transfer_read", createHoistTransferReadPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_insert_vf_sync", createInsertVFSyncPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_legalize_vf_group", createLegalizeVFGroupPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_to_reg", createLowerToRegPass);

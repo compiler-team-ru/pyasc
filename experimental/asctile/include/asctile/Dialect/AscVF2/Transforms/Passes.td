@@ -102,6 +102,17 @@ def HoistRegTensor : Pass<"ascvf2-hoist-reg-tensor", "func::FuncOp"> {
   let constructor = "mlir::ascvf2::createHoistRegTensorPass()";
 }
 
+def HoistTransferRead : Pass<"ascvf2-hoist-transfer-read", "func::FuncOp"> {
+  let summary = "Hoist loop-invariant transfer reads out of affine loops";
+  let description = [{
+    Moves vector.transfer_read operations that are invariant to an enclosing affine.for loop out of the loop body in
+    functions marked ascvf2.vector_func. A read is hoisted when all of its operands are defined outside the loop and
+    no transfer_write inside the loop stores to the same underlying buffer, eliminating repeated reads on each loop
+    iteration.
+  }];
+  let constructor = "mlir::ascvf2::createHoistTransferReadPass()";
+}
+
 def InsertVFSync : Pass<"ascvf2-insert-vf-sync", "func::FuncOp"> {
   let summary = "Insert AscVF2 memory synchronization barriers";
   let description = [{
