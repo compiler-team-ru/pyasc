@@ -34,6 +34,19 @@ def BufferizeLoopResult : Pass<"ascvf2-bufferize-loop-result", "func::FuncOp"> {
   let dependentDialects = ["ascendc::AscendCDialect"];
 }
 
+def DispatchVFFusion2 : Pass<"ascvf2-dispatch-vf-fusion", "ModuleOp"> {
+  let summary = "Inserts LocalMemBarOp synchronization barriers at required points of vector functions";
+  let description = [{
+    Inserts ascendc.local_mem_bar synchronization barriers at the points of vector functions where store-to-load
+    dependencies must be preserved. Determines those points by marking every top-level operation with a barrier,
+    cloning the function, running the vector fusion optimization pipeline and EraseBarrier on the clone, and mapping
+    the barriers that survive back to local_mem_bar operations in the original function before running the same
+    pipeline on it.
+  }];
+  let constructor = "mlir::ascvf2::createDispatchVFFusionPass()";
+  let dependentDialects = ["ascendc::AscendCDialect", "ascvf2::AscVF2Dialect"];
+}
+
 def DropDeadWrite : Pass<"ascvf2-drop-dead-write", "func::FuncOp"> {
   let summary = "Remove exact vector writes overwritten before observation";
   let description = [{
@@ -43,6 +56,16 @@ def DropDeadWrite : Pass<"ascvf2-drop-dead-write", "func::FuncOp"> {
     writes observed by reads or separated by barriers and unknown memory effects.
   }];
   let constructor = "mlir::ascvf2::createDropDeadWritePass()";
+}
+
+def EraseBarrier2 : Pass<"ascvf2-erase-barrier", "func::FuncOp"> {
+  let summary = "Erases redundant BarrierOp operations that protect no pending stores";
+  let description = [{
+    Erases redundant BarrierOp operations by sorting transfer reads, writes, and barriers by their relative position,
+    collapsing consecutive barriers to the last one, and removing barriers with no preceding active stores. Emits a
+    warning when a transfer read encounters unsynchronized stores.
+  }];
+  let constructor = "mlir::ascvf2::createEraseBarrierPass()";
 }
 
 def ExpandSimpleMaskReg : Pass<"ascvf2-expand-simple-mask-reg", "func::FuncOp"> {

@@ -60,18 +60,6 @@ func.func @keep_read_after_overlapping_write(%arg0: vector<4xf32>, %arg1: vector
   return %loaded : vector<4xf32>
 }
 
-// CHECK-LABEL: func.func @keep_read_after_barrier(%arg0: vector<4xf32>, %arg1: tensor<8xf32, #asctile.local<UB>>, %arg2: index, %arg3: f32) -> vector<4xf32> attributes {ascvf2.vector_func}
-// CHECK: vector.transfer_write %arg0, %{{.+}}[%arg2] {in_bounds = [true]} : vector<4xf32>, memref<8xf32, 26>
-// CHECK: ascvf2.barrier
-// CHECK: %{{.+}} = vector.transfer_read %{{.+}}[%arg2], %arg3 {in_bounds = [true]} : memref<8xf32, 26>, vector<4xf32>
-func.func @keep_read_after_barrier(%arg0: vector<4xf32>, %arg1: tensor<8xf32, #asctile.local<UB>>, %arg2: index, %arg3: f32) -> vector<4xf32> attributes {ascvf2.vector_func} {
-  %buffer = ascvf2.to_buffer %arg1 : tensor<8xf32, #asctile.local<UB>> to memref<8xf32, 26>
-  vector.transfer_write %arg0, %buffer[%arg2] {in_bounds = [true]} : vector<4xf32>, memref<8xf32, 26>
-  ascvf2.barrier
-  %loaded = vector.transfer_read %buffer[%arg2], %arg3 {in_bounds = [true]} : memref<8xf32, 26>, vector<4xf32>
-  return %loaded : vector<4xf32>
-}
-
 // CHECK-LABEL: func.func @forward_inside_loop(%arg0: vector<4xf32>, %arg1: tensor<8xf32, #asctile.local<UB>>, %arg2: index, %arg3: f32) -> vector<4xf32> attributes {ascvf2.vector_func}
 // CHECK: %{{.+}} = affine.for %{{.+}} = 0 to 8 step 4 iter_args(%{{.+}} = %arg0) -> (vector<4xf32>) {
 // CHECK-NEXT: vector.transfer_write %arg0, %{{.+}}[%{{.+}}] {in_bounds = [true]} : vector<4xf32>, memref<8xf32, 26>

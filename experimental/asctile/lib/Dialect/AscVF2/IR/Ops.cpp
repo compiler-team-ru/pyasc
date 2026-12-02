@@ -27,22 +27,28 @@ using namespace mlir::ascvf2;
 
 namespace {
 
+auto process(Operation* op, Block* stopBlock, const std::function<void(Operation*)>& method)
+{
+    method(op);
+    while (op->getBlock() != stopBlock) {
+        op = op->getParentOp();
+        method(op);
+    }
+}
+
 void adjustLifetime(Operation*& firstOp, Operation*& lastOp, DominanceInfo& di)
 {
     auto* commonBlock = di.findNearestCommonDominator(firstOp->getBlock(), lastOp->getBlock());
     Block* stopBlock = commonBlock;
     Operation* op = lastOp;
-
-    auto process = [&](Operation* op) {
-        if (auto vfFor = dyn_cast<emitasc::VFForOp>(op))
+    process(lastOp, stopBlock, [&](Operation* parent) {
+        if (auto vfFor = dyn_cast<emitasc::VFForOp>(parent))
             lastOp = vfFor.getBody()->getTerminator();
-    };
-
-    process(op);
-    while (op->getBlock() != stopBlock) {
-        op = op->getParentOp();
-        process(op);
-    }
+    });
+    process(firstOp, stopBlock, [&](Operation* parent) {
+        if (auto vfFor = dyn_cast<emitasc::VFForOp>(parent))
+            firstOp = vfFor;
+    });
 }
 
 using Interval = std::pair<Operation*, Operation*>;
@@ -106,14 +112,29 @@ std::optional<Interval> getInterval(VFGroupOp groupOp, Value value, DominanceInf
     return Interval{first, last};
 }
 
+ascendc::LocalTensorGetPhyAddrV2Op findGetPhyAddr(VFGroupOp groupOp, Value::user_range users)
+{
+    SmallVector<Operation*> filtered;
+    llvm::copy_if(users, std::back_inserter(filtered), [&](Operation* op) { return groupOp->isProperAncestor(op); });
+    if (filtered.size() != 1)
+        return nullptr;
+    return dyn_cast<ascendc::LocalTensorGetPhyAddrV2Op>(filtered.back());
+}
+
 } // namespace
 
 bool VFGroupOp::canReuse(OpOperand& lhsOpnd, OpOperand& rhsOpnd)
 {
-    Value lhs = lhsOpnd.get();
-    Value rhs = rhsOpnd.get();
-    DominanceInfo di;
     auto groupOp = cast<VFGroupOp>(getOperation());
+    auto lhsOp = findGetPhyAddr(groupOp, lhsOpnd.get().getUsers());
+    if (!lhsOp)
+        return false;
+    auto rhsOp = findGetPhyAddr(groupOp, rhsOpnd.get().getUsers());
+    if (!rhsOp)
+        return false;
+    Value lhs = lhsOp.getResult();
+    Value rhs = rhsOp.getResult();
+    DominanceInfo di;
     auto lhsInfo = getInterval(groupOp, lhs, di);
     auto rhsInfo = getInterval(groupOp, rhs, di);
     if (!lhsInfo || !rhsInfo)

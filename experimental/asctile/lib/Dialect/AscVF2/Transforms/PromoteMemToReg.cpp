@@ -76,7 +76,6 @@ void handleRead(
         }
         return;
     }
-
     // If masks diverge in the future, inactive-lane values will require a
     // vector select rather than direct SSA forwarding.
     rewriter.replaceOp(operation, exactWrite->operation.getVector());
@@ -132,9 +131,6 @@ void promoteBlock(Block* block, PendingWrites writes, IRRewriter& rewriter)
             invalidateAll(writes);
             continue;
         }
-
-        if (isa<ascvf2::BarrierOp>(operation) || !isMemoryEffectFree(operation))
-            invalidateAll(writes);
     }
 }
 

@@ -151,7 +151,9 @@ void defineAscVF2Passes(py::module& mod)
     auto m = mod.def_submodule("ascvf2");
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_assign_vf_group_tensors", createAssignVFGroupTensorsPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_bufferize_loop_result", createBufferizeLoopResultPass);
+    DEFINE_ADD_PASS("add_dispatch_vf_fusion", createDispatchVFFusionPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_drop_dead_write", createDropDeadWritePass);
+    DEFINE_ADD_PASS_ON(func::FuncOp, "add_erase_barrier", createEraseBarrierPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_expand_simple_mask_reg", createExpandSimpleMaskRegPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_fuse_vf_loops", createFuseVFLoopsPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_hoist_reg_tensor", createHoistRegTensorPass);

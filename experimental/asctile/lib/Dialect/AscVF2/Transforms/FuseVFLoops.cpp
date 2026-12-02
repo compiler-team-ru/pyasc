@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include "asctile/Dialect/AscVF2/IR/AscVF2.h"
 #include "asctile/Dialect/AscVF2/Transforms/Passes.h"
 #include "asctile/Dialect/AscVF2/Utils/Utils.h"
 
@@ -370,8 +371,7 @@ bool secondUsesFirstResult(AffineForOp first, AffineForOp second)
 
 bool canFuse(AffineForOp first, AffineForOp second)
 {
-    return first->getBlock() == second->getBlock() && std::next(first->getIterator()) == second->getIterator() &&
-           haveSameDomain(first, second) && hasSupportedBody(first) && hasSupportedBody(second) &&
+    return first->getBlock() == second->getBlock() && haveSameDomain(first, second) &&
            haveCompatibleMemoryAccesses(first, second) && !secondUsesFirstResult(first, second);
 }
 
@@ -438,10 +438,18 @@ void fuseBlock(Block* block)
         }
 
         while (std::next(current->getIterator()) != block->end()) {
-            auto next = dyn_cast<AffineForOp>(&*std::next(current->getIterator()));
+            auto nextIt = std::next(current->getIterator());
+            SmallVector<ascvf2::BarrierOp> barriers;
+            while (auto barrierOp = dyn_cast<ascvf2::BarrierOp>(&*nextIt)) {
+                barriers.push_back(barrierOp);
+                ++nextIt;
+            }
+            auto next = dyn_cast<AffineForOp>(&*nextIt);
             fuseBlock(current.getBody());
             if (!next || !canFuse(current, next))
                 break;
+            for (auto barrierOp : barriers)
+                barrierOp->moveBefore(current.getBody()->getTerminator());
             current = fuse(current, next);
             fuseBlock(current.getBody());
         }
