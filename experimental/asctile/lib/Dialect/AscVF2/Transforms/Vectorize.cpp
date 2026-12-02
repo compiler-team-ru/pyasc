@@ -150,6 +150,8 @@ struct ConvertElementwise : public ConversionPattern {
     {
         if (isa<asctile::BroadcastOp, asctile::ReduceOp, asctile::ReduceAs1dOp, asctile::ArangeOp>(op))
             return failure();
+        if (isa<asctile::CmpSOp, arith::CmpFOp, arith::CmpIOp, arith::SelectOp>(op))
+            return failure();
         if (!ascvf2::isVectorizableGroupOperation(op))
             return failure();
         RewriterAdaptor adaptor(rewriter);
@@ -320,6 +322,27 @@ struct ConvertBroadcast : public OpConversionPattern<asctile::BroadcastOp> {
             return success();
         }
 
+        // A row broadcast copies the same source row chunk into every destination row, so each chunk is a plain
+        // read and write without a scalar duplication step.
+        bool rowBroadcast =
+            sourceType.getRank() == resultType.getRank() && sourceType.getRank() >= 2 &&
+            sourceType.getShape().back() == resultType.getShape().back() &&
+            llvm::all_of(sourceType.getShape().drop_back(), [](int64_t dimension) { return dimension == 1; });
+        if (rowBroadcast) {
+            SmallVector<Value> sourceIndices(
+                sourceType.getRank() - 1, adaptor->create<arith::ConstantIndexOp>(op->getLoc(), 0));
+            sourceIndices.push_back(context.indices.back());
+            Value rowVector = rewriter.create<vector::TransferReadOp>(
+                op->getLoc(), vectorType, srcBuf, sourceIndices, context.transferMap, padding, context.mask,
+                context.inBounds);
+            adaptor.createWrite(op, rowVector, dstBuf, context);
+
+            adaptor->setInsertionPoint(op);
+            Value result = adaptor.createTensor(op, dstBuf, resultType);
+            rewriter.replaceOp(op, result);
+            return success();
+        }
+
         auto scalarVectorType = VectorType::get({1}, resultType.getElementType());
         SmallVector<Value> sourceIndices;
         unsigned resultOffset = resultType.getRank() - sourceType.getRank();
@@ -337,6 +360,195 @@ struct ConvertBroadcast : public OpConversionPattern<asctile::BroadcastOp> {
         Value result = adaptor.createTensor(op, dstBuf, resultType);
         rewriter.replaceOp(op, result);
         return success();
+    }
+
+private:
+    const VFInfo& vfInfo;
+};
+
+std::optional<arith::CmpFPredicate> getCmpFPredicate(asctile::CompareMode mode)
+{
+    switch (mode) {
+        case asctile::CompareMode::EQ:
+            return arith::CmpFPredicate::OEQ;
+        case asctile::CompareMode::NE:
+            return arith::CmpFPredicate::ONE;
+        case asctile::CompareMode::LT:
+            return arith::CmpFPredicate::OLT;
+        case asctile::CompareMode::LE:
+            return arith::CmpFPredicate::OLE;
+        case asctile::CompareMode::GT:
+            return arith::CmpFPredicate::OGT;
+        case asctile::CompareMode::GE:
+            return arith::CmpFPredicate::OGE;
+    }
+    return std::nullopt;
+}
+
+std::optional<arith::CmpIPredicate> getCmpIPredicate(asctile::CompareMode mode)
+{
+    switch (mode) {
+        case asctile::CompareMode::EQ:
+            return arith::CmpIPredicate::eq;
+        case asctile::CompareMode::NE:
+            return arith::CmpIPredicate::ne;
+        case asctile::CompareMode::LT:
+            return arith::CmpIPredicate::slt;
+        case asctile::CompareMode::LE:
+            return arith::CmpIPredicate::sle;
+        case asctile::CompareMode::GT:
+            return arith::CmpIPredicate::sgt;
+        case asctile::CompareMode::GE:
+            return arith::CmpIPredicate::sge;
+    }
+    return std::nullopt;
+}
+
+Value createVectorCompare(Operation* compare, ArrayRef<Value> operands, ConversionPatternRewriter& rewriter)
+{
+    Location loc = compare->getLoc();
+    if (auto cmpSOp = dyn_cast<asctile::CmpSOp>(compare)) {
+        if (isa<FloatType>(cmpSOp.getBase().getType().getElementType())) {
+            auto predicate = getCmpFPredicate(cmpSOp.getCmpMode());
+            return predicate ? rewriter.create<arith::CmpFOp>(loc, *predicate, operands[0], operands[1]) : Value{};
+        }
+        auto predicate = getCmpIPredicate(cmpSOp.getCmpMode());
+        return predicate ? rewriter.create<arith::CmpIOp>(loc, *predicate, operands[0], operands[1]) : Value{};
+    }
+    if (auto cmpFOp = dyn_cast<arith::CmpFOp>(compare))
+        return rewriter.create<arith::CmpFOp>(loc, cmpFOp.getPredicate(), operands[0], operands[1]);
+    auto cmpIOp = cast<arith::CmpIOp>(compare);
+    return rewriter.create<arith::CmpIOp>(loc, cmpIOp.getPredicate(), operands[0], operands[1]);
+}
+
+// Resolves an operand into a chunk source: tensor operands become UB buffers, scalars are kept.
+Value resolveChunkSource(RewriterAdaptor& adaptor, ConversionPatternRewriter& rewriter, Value operand)
+{
+    Value value = rewriter.getRemappedValue(operand);
+    if (isa<asctile::LocalTensorType>(value.getType()))
+        value = adaptor.createBuffer(value);
+    return value;
+}
+
+// Materializes a loop-body chunk for a resolved source: buffered tensors are read as masked vector chunks, scalars
+// are broadcast to the chunk width.
+Value createChunk(
+    RewriterAdaptor& adaptor, ConversionPatternRewriter& rewriter, Operation* op, Value source,
+    const ChunkContext& context, unsigned vecWidth)
+{
+    Location loc = op->getLoc();
+    bool buffered = isa<MemRefType>(source.getType());
+    Type elementType = buffered ? cast<MemRefType>(source.getType()).getElementType() : source.getType();
+    auto chunkType = VectorType::get({vecWidth}, elementType);
+    if (!buffered)
+        return rewriter.create<vector::BroadcastOp>(loc, chunkType, source);
+    Value padding = adaptor->create<arith::ConstantOp>(loc, adaptor->getZeroAttr(elementType));
+    return adaptor->create<vector::TransferReadOp>(
+        loc, chunkType, source, context.indices, context.transferMap, padding, context.mask, context.inBounds);
+}
+
+// Vectorizes a compare on its own: the chunk loop computes the vector comparison and writes the resulting mask chunk
+// straight into the packed i1 destination buffer, mirroring a compare that targets a hardware mask register.
+LogicalResult vectorizeCompare(Operation* compare, const VFInfo& vfInfo, ConversionPatternRewriter& rewriter)
+{
+    RewriterAdaptor adaptor(rewriter);
+    adaptor->setInsertionPoint(compare);
+    auto resultType = cast<asctile::LocalTensorType>(compare->getResult(0).getType());
+    Type elementType;
+    for (Value operand : compare->getOperands()) {
+        if (auto tensorType = dyn_cast<asctile::LocalTensorType>(operand.getType()))
+            elementType = tensorType.getElementType();
+    }
+    if (!elementType)
+        return compare->emitOpError("compare has no tensor operand to derive the vector width from");
+    auto hwWidth = vfInfo.getVectorWidth(elementType);
+    if (failed(hwWidth) || *hwWidth == 0)
+        return compare->emitError("cannot derive a non-zero vector width for the compare element type");
+    auto vecWidth = std::min(*hwWidth, static_cast<unsigned>(resultType.getShape().back()));
+
+    Value dstBuf = adaptor.createDestination(compare, resultType);
+    SmallVector<Value> sources;
+    sources.reserve(compare->getNumOperands());
+    for (Value operand : compare->getOperands())
+        sources.push_back(resolveChunkSource(adaptor, rewriter, operand));
+    ChunkContext context = adaptor.createChunkContext(compare, resultType, vecWidth, *hwWidth);
+    SmallVector<Value> chunks;
+    chunks.reserve(sources.size());
+    for (Value source : sources)
+        chunks.push_back(createChunk(adaptor, rewriter, compare, source, context, vecWidth));
+    Value mask = createVectorCompare(compare, chunks, rewriter);
+    if (!mask)
+        return failure();
+    adaptor.createWrite(compare, mask, dstBuf, context);
+    adaptor->setInsertionPoint(compare);
+    Value result = adaptor.createTensor(compare, dstBuf, resultType);
+    rewriter.replaceOp(compare, result);
+    return success();
+}
+
+// Vectorizes a select on its own: the chunk loop reads the i1 condition as a mask chunk, selects between the arm
+// chunks, and writes the result, mirroring a select that consumes a hardware mask register.
+LogicalResult vectorizeSelect(arith::SelectOp op, const VFInfo& vfInfo, ConversionPatternRewriter& rewriter)
+{
+    RewriterAdaptor adaptor(rewriter);
+    adaptor->setInsertionPoint(op);
+    auto resultType = cast<asctile::LocalTensorType>(op.getType());
+    auto hwWidth = vfInfo.getVectorWidth(resultType.getElementType());
+    if (failed(hwWidth) || *hwWidth == 0)
+        return op->emitError("cannot derive a non-zero vector width for the select element type");
+    auto vecWidth = std::min(*hwWidth, static_cast<unsigned>(resultType.getShape().back()));
+    auto vectorType = VectorType::get({vecWidth}, resultType.getElementType());
+
+    Value dstBuf = adaptor.createDestination(op, resultType);
+    SmallVector<Value> sources;
+    sources.reserve(op->getNumOperands());
+    for (Value operand : op->getOperands())
+        sources.push_back(resolveChunkSource(adaptor, rewriter, operand));
+    ChunkContext context = adaptor.createChunkContext(op, resultType, vecWidth, *hwWidth);
+    Value condition = createChunk(adaptor, rewriter, op, sources[0], context, vecWidth);
+    Value trueValue = createChunk(adaptor, rewriter, op, sources[1], context, vecWidth);
+    Value falseValue = createChunk(adaptor, rewriter, op, sources[2], context, vecWidth);
+    Value selected = rewriter.create<arith::SelectOp>(op->getLoc(), vectorType, condition, trueValue, falseValue);
+    adaptor.createWrite(op, selected, dstBuf, context);
+    adaptor->setInsertionPoint(op);
+    Value result = adaptor.createTensor(op, dstBuf, resultType);
+    rewriter.replaceOp(op, result);
+    return success();
+}
+
+// The compare is vectorized on its own and the select consumes the produced mask tensor through UB memory, without
+// requirements on the operations around them.
+struct ConvertCompare : public ConversionPattern {
+    ConvertCompare(TypeConverter& typeConverter, MLIRContext* context, const VFInfo& vfInfo)
+        : ConversionPattern(typeConverter, MatchAnyOpTypeTag{}, PatternBenefit(1), context), vfInfo(vfInfo)
+    {}
+
+    LogicalResult matchAndRewrite(Operation* op, ArrayRef<Value>, ConversionPatternRewriter& rewriter) const override
+    {
+        if (!isa<asctile::CmpSOp, arith::CmpFOp, arith::CmpIOp>(op))
+            return failure();
+        if (!ascvf2::isVectorizableGroupOperation(op))
+            return failure();
+        return vectorizeCompare(op, vfInfo, rewriter);
+    }
+
+private:
+    const VFInfo& vfInfo;
+};
+
+struct ConvertSelect : public OpConversionPattern<arith::SelectOp> {
+    using OpConversionPattern<arith::SelectOp>::OpConversionPattern;
+    using OpAdaptor = typename OpConversionPattern<arith::SelectOp>::OpAdaptor;
+
+    ConvertSelect(TypeConverter& typeConverter, MLIRContext* context, const VFInfo& vfInfo)
+        : OpConversionPattern<arith::SelectOp>(typeConverter, context), vfInfo(vfInfo)
+    {}
+
+    LogicalResult matchAndRewrite(arith::SelectOp op, OpAdaptor, ConversionPatternRewriter& rewriter) const override
+    {
+        if (!ascvf2::isVectorizableGroupOperation(op))
+            return failure();
+        return vectorizeSelect(op, vfInfo, rewriter);
     }
 
 private:
@@ -545,6 +757,7 @@ struct VectorizePass : public ascvf2::impl::VectorizeBase<VectorizePass> {
         patterns.add<ConvertBroadcast>(typeConverter, context, vfInfo);
         patterns.add<ConvertArange>(typeConverter, context, vfInfo);
         patterns.add<ConvertElementwise>(typeConverter, context, vfInfo);
+        patterns.add<ConvertCompare, ConvertSelect>(typeConverter, context, vfInfo);
         patterns.add<ConvertReduction<asctile::ReduceOp>, ConvertReduction<asctile::ReduceAs1dOp>>(
             typeConverter, context, vfInfo);
         if (failed(applyPartialConversion(func, target, std::move(patterns)))) {

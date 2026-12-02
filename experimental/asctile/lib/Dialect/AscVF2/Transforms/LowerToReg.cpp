@@ -26,6 +26,7 @@
 #include "mlir/Transforms/DialectConversion.h"
 #include "llvm/ADT/TypeSwitch.h"
 
+#include <climits>
 #include <optional>
 
 namespace mlir {
@@ -44,6 +45,67 @@ enum : unsigned { AnyPatterns = 1, ReductionPatterns = 10 };
 // The unaligned load API supports element sizes of up to 4 bytes and the unaligned store API up to 8 bytes.
 constexpr unsigned unalignedLoadMaxBytes = 4;
 constexpr unsigned unalignedStoreMaxBytes = 8;
+
+// The mask register store writes the mask bits of a full hardware vector in one chunk: (register bits / element
+// bits / 8) bytes per chunk, 8 bytes for 32-bit types, 16 bytes for 16-bit types and 32 bytes for 8-bit types.
+constexpr unsigned kMaskStoreMaxBytes = 32;
+
+unsigned getMaskStoreUnit(unsigned elementBytes) { return kMaskStoreMaxBytes / elementBytes; }
+
+// The mask register store uses a b32 pointer view for 32-bit element types and a b16 view otherwise.
+unsigned getMaskStoreViewWidth(unsigned elementBytes) { return elementBytes >= 4 ? 32 : 16; }
+
+// Computes the byte address of a mask chunk following the AscVF layout: leading axes are addressed one byte per
+// element and the last axis is bit-packed, so the chunk starting at element offset starts at byte lastOffset / 8.
+Value createMaskByteOffset(ConversionPatternRewriter& rewriter, Location loc, MemRefType sourceType, Value flatOffset)
+{
+    Value lastOffset = rewriter.create<arith::RemSIOp>(
+        loc, flatOffset, rewriter.create<arith::ConstantIndexOp>(loc, sourceType.getShape().back()));
+    Value leadingOffset = rewriter.create<arith::SubIOp>(loc, flatOffset, lastOffset);
+    Value packedOffset = rewriter.create<arith::DivSIOp>(
+        loc, lastOffset, rewriter.create<arith::ConstantIndexOp>(loc, ascvf2::RegTypeConverter::maskPackSize));
+    return rewriter.create<arith::AddIOp>(loc, leadingOffset, packedOffset);
+}
+
+ascendc::CMPMODE getCmpMode(arith::CmpFPredicate predicate)
+{
+    switch (predicate) {
+        case arith::CmpFPredicate::OEQ:
+            return ascendc::CMPMODE::EQ;
+        case arith::CmpFPredicate::ONE:
+            return ascendc::CMPMODE::NE;
+        case arith::CmpFPredicate::OLT:
+            return ascendc::CMPMODE::LT;
+        case arith::CmpFPredicate::OLE:
+            return ascendc::CMPMODE::LE;
+        case arith::CmpFPredicate::OGT:
+            return ascendc::CMPMODE::GT;
+        case arith::CmpFPredicate::OGE:
+            return ascendc::CMPMODE::GE;
+        default:
+            llvm_unreachable("unexpected arith::CmpFPredicate");
+    }
+}
+
+ascendc::CMPMODE getCmpMode(arith::CmpIPredicate predicate)
+{
+    switch (predicate) {
+        case arith::CmpIPredicate::eq:
+            return ascendc::CMPMODE::EQ;
+        case arith::CmpIPredicate::ne:
+            return ascendc::CMPMODE::NE;
+        case arith::CmpIPredicate::slt:
+            return ascendc::CMPMODE::LT;
+        case arith::CmpIPredicate::sle:
+            return ascendc::CMPMODE::LE;
+        case arith::CmpIPredicate::sgt:
+            return ascendc::CMPMODE::GT;
+        case arith::CmpIPredicate::sge:
+            return ascendc::CMPMODE::GE;
+        default:
+            llvm_unreachable("unexpected arith::CmpIPredicate");
+    }
+}
 
 inline Operation* getMaskedOperation(vector::MaskOp maskOp)
 {
@@ -386,6 +448,7 @@ struct ConvertBarrier : public OpConversionPattern<ascvf2::BarrierOp> {
 FailureOr<Type> inferMaskElementType(Value mask)
 {
     Type elementType;
+    Type fallbackType;
     for (OpOperand& use : mask.getUses()) {
         Operation* owner = use.getOwner();
         VectorType vectorType =
@@ -399,10 +462,18 @@ FailureOr<Type> inferMaskElementType(Value mask)
                 .Default(VectorType{});
         if (!vectorType)
             return failure();
+        // The mask bits only depend on the lane count, so users may address the same mask with different element
+        // types. A non-i1 user defines the mask register dtype because i1 buffers carry no hardware width.
+        if (!fallbackType)
+            fallbackType = vectorType.getElementType();
+        if (vectorType.getElementType().isInteger(1))
+            continue;
         if (elementType && elementType != vectorType.getElementType())
             return failure();
         elementType = vectorType.getElementType();
     }
+    if (!elementType)
+        elementType = fallbackType;
     if (!elementType)
         return failure();
     return elementType;
@@ -532,6 +603,8 @@ struct ConvertTransferRead : public OpConversionPattern<vector::TransferReadOp> 
         vector::TransferReadOp op, typename vector::TransferReadOp::Adaptor,
         ConversionPatternRewriter& rewriter) const override
     {
+        if (op.getVectorType().getElementType().isInteger(1))
+            return failure();
         bool contiguous = isContiguousTransfer(
             op.getSource(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
         bool broadcast = isBroadcastTransfer(
@@ -601,8 +674,7 @@ struct ConvertTransferWrite : public OpConversionPattern<vector::TransferWriteOp
         vector::TransferWriteOp op, typename vector::TransferWriteOp::Adaptor,
         ConversionPatternRewriter& rewriter) const override
     {
-        if (!isContiguousTransfer(
-                op.getSource(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices()))
+        if (op.getVectorType().getElementType().isInteger(1))
             return failure();
         ascendc::StoreDist dist = ascendc::StoreDist::DIST_NORM;
         if (op.getVectorType().getDimSize(0) == 1) {
@@ -684,12 +756,211 @@ struct ConvertTransferWrite : public OpConversionPattern<vector::TransferWriteOp
     }
 };
 
+// TODO: look for select op among users before lowering (e.g. MergeIntoTransfer)
+FailureOr<Type> inferMaskSelectType(Value mask)
+{
+    Type elementType;
+    for (OpOperand& use : mask.getUses()) {
+        auto selectOp = dyn_cast<arith::SelectOp>(use.getOwner());
+        if (!selectOp || selectOp.getCondition() != mask)
+            return failure();
+        auto selectType = dyn_cast<ShapedType>(selectOp.getType());
+        if (!selectType || (selectType.getElementType().getIntOrFloatBitWidth() != 16 &&
+                            selectType.getElementType().getIntOrFloatBitWidth() != 32))
+            return failure();
+        if (elementType && elementType != selectType.getElementType())
+            return failure();
+        elementType = selectType.getElementType();
+    }
+    if (!elementType)
+        return failure();
+    return IntegerType::get(mask.getContext(), elementType.getIntOrFloatBitWidth(), IntegerType::Unsigned);
+}
+
+// A masked transfer read loads the bit-packed mask bytes of the chunk and converts them into a mask register.
+struct ConvertMaskTransferRead : public OpConversionPattern<vector::TransferReadOp> {
+    using OpConversionPattern<vector::TransferReadOp>::OpConversionPattern;
+
+    LogicalResult matchAndRewrite(
+        vector::TransferReadOp op, typename vector::TransferReadOp::Adaptor,
+        ConversionPatternRewriter& rewriter) const override
+    {
+        auto vectorType = op.getVectorType();
+        if (!vectorType.getElementType().isInteger(1) || vectorType.getRank() != 1)
+            return failure();
+        if (!isContiguousTransfer(
+                op.getSource(), vectorType, op.getInBounds(), op.getPermutationMap(), op.getIndices()))
+            return failure();
+        FailureOr<Type> selectType = inferMaskSelectType(op.getResult());
+        if (failed(selectType))
+            return failure();
+
+        FailureOr<Value> source = rewriter.getRemappedValue(op.getSource());
+        if (failed(source))
+            return failure();
+        auto packedType = cast<MemRefType>((*source).getType());
+        Value flatOffset = createTransferOffset(
+            rewriter, op.getLoc(), cast<MemRefType>(op.getSource().getType()), op.getIndices(), false);
+        Value byteOffset =
+            createMaskByteOffset(rewriter, op.getLoc(), cast<MemRefType>(op.getSource().getType()), flatOffset);
+        Value sourceAddress =
+            rewriter.create<emitasc::PtrOffsetOp>(op.getLoc(), packedType, *source, IntegerAttr{}, byteOffset);
+        Value unalignRegister =
+            rewriter.create<ascendc::UnalignRegOp>(op.getLoc(), ascendc::UnalignRegType::get(rewriter.getContext()));
+        rewriter.create<ascendc::LoadUnAlignPreOp>(op.getLoc(), unalignRegister, sourceAddress);
+        Value bytes = createRegTensor(rewriter, op.getLoc(), rewriter.getIntegerType(8, false));
+        rewriter.create<ascendc::LoadUnAlignOp>(op.getLoc(), bytes, unalignRegister, sourceAddress);
+        Value mask = rewriter.create<ascendc::MaskRegOp>(op.getLoc(), ascendc::MaskRegType::get(rewriter.getContext()));
+        // TODO: extend simple_mask_reg op
+        rewriter.create<ascendc::MaskGenWithRegTensorOp>(op.getLoc(), mask, bytes, TypeAttr::get(*selectType));
+        rewriter.replaceOp(op, mask);
+        return success();
+    }
+};
+
+// A masked transfer write stores the mask register as bit-packed bytes; the unaligned store keeps bytes that cross
+// the block boundary in the unaligned register, and the post operation flushes them past the stored chunk.
+struct ConvertMaskTransferWrite : public OpConversionPattern<vector::TransferWriteOp> {
+    using OpConversionPattern<vector::TransferWriteOp>::OpConversionPattern;
+
+    LogicalResult matchAndRewrite(
+        vector::TransferWriteOp op, typename vector::TransferWriteOp::Adaptor,
+        ConversionPatternRewriter& rewriter) const override
+    {
+        auto vectorType = op.getVectorType();
+        if (!vectorType.getElementType().isInteger(1) || vectorType.getRank() != 1)
+            return failure();
+        if (!isContiguousTransfer(
+                op.getSource(), vectorType, op.getInBounds(), op.getPermutationMap(), op.getIndices()))
+            return failure();
+        Value mask = rewriter.getRemappedValue(op.getVector());
+        if (!isa<ascendc::MaskRegType>(mask.getType()))
+            return failure();
+
+        FailureOr<Value> source = rewriter.getRemappedValue(op.getSource());
+        if (failed(source))
+            return failure();
+        auto packedType = cast<MemRefType>((*source).getType());
+        Value flatOffset = createTransferOffset(
+            rewriter, op.getLoc(), cast<MemRefType>(op.getSource().getType()), op.getIndices(), false);
+        Value byteOffset =
+            createMaskByteOffset(rewriter, op.getLoc(), cast<MemRefType>(op.getSource().getType()), flatOffset);
+        // The store writes the mask bits of a full hardware vector in one chunk; the unit and the pointer view
+        // follow the element type of the compare that produced the stored mask register.
+        auto compare = dyn_cast_or_null<ascendc::CompareRegOp>(mask.getDefiningOp());
+        if (!compare)
+            return failure();
+        auto simpleMask = compare.getMaskReg().getDefiningOp<ascvf2::SimpleMaskRegOp>();
+        if (!simpleMask)
+            return failure();
+        FailureOr<unsigned> elementSize = ascvf2::getElementSizeInBytes(simpleMask.getElementType());
+        if (failed(elementSize) || *elementSize == 0 || kMaskStoreMaxBytes % *elementSize != 0)
+            return failure();
+        unsigned storeUnit = getMaskStoreUnit(*elementSize);
+        Value sourceAddress =
+            rewriter.create<emitasc::PtrOffsetOp>(op.getLoc(), packedType, *source, IntegerAttr{}, byteOffset);
+        auto viewType = MemRefType::get(
+            packedType.getShape(), rewriter.getIntegerType(getMaskStoreViewWidth(*elementSize), false),
+            packedType.getLayout(), packedType.getMemorySpace());
+        Value castedAddress = rewriter.create<emitasc::ReinterpretCastOp>(op.getLoc(), viewType, sourceAddress);
+        Value unalignRegister =
+            rewriter.create<ascendc::UnalignRegOp>(op.getLoc(), ascendc::UnalignRegType::get(rewriter.getContext()));
+        rewriter.create<ascendc::StoreUnAlignOp>(op.getLoc(), castedAddress, mask, unalignRegister);
+        Value tailOffset = rewriter.create<arith::AddIOp>(
+            op.getLoc(), byteOffset, rewriter.create<arith::ConstantIndexOp>(op.getLoc(), storeUnit));
+        Value tailAddress =
+            rewriter.create<emitasc::PtrOffsetOp>(op.getLoc(), packedType, *source, IntegerAttr{}, tailOffset);
+        rewriter.create<ascendc::StoreUnAlignPostOp>(
+            op.getLoc(), tailAddress, unalignRegister, rewriter.create<arith::ConstantIndexOp>(op.getLoc(), 0));
+        rewriter.eraseOp(op);
+        return success();
+    }
+};
+
+// A vector compare produces a hardware mask register; a scalar right operand is first duplicated into a register.
+template <typename SourceOp>
+struct ConvertCompare : public ConvertMaskedOp<SourceOp> {
+    using ConvertMaskedOp<SourceOp>::ConvertMaskedOp;
+
+    LogicalResult matchAndRewrite(
+        vector::MaskOp maskOp, SourceOp maskedOp, ConversionPatternRewriter& rewriter) const override
+    {
+        auto vectorType = dyn_cast<VectorType>(maskedOp.getResult().getType());
+        if (!vectorType || vectorType.getRank() != 1 || !vectorType.getElementType().isInteger(1))
+            return failure();
+        Value source0 = rewriter.getRemappedValue(maskedOp.getLhs());
+        Value source1 = rewriter.getRemappedValue(maskedOp.getRhs());
+        if (!isa<ascendc::RegTensorType>(source0.getType()))
+            return failure();
+        auto sourceType = cast<ascendc::RegTensorType>(source0.getType()).getElementType();
+        if (!isa<ascendc::RegTensorType>(source1.getType()) &&
+            (!source1.getType().isIntOrFloat() || source1.getType() != sourceType))
+            return failure();
+        FailureOr<unsigned> hardwareWidth = ascvf2::getVFVectorWidth(maskedOp, sourceType);
+        if (failed(hardwareWidth) || vectorType.getDimSize(0) > *hardwareWidth)
+            return failure();
+
+        Value mask = rewriter
+                         .create<ascvf2::SimpleMaskRegOp>(
+                             maskedOp.getLoc(), ascendc::MaskRegType::get(rewriter.getContext()),
+                             TypeAttr::get(sourceType), rewriter.getIndexAttr(vectorType.getDimSize(0)), Value{})
+                         .getResult();
+        if (!isa<ascendc::RegTensorType>(source1.getType())) {
+            Value duplicate = createRegTensor(rewriter, maskedOp.getLoc(), sourceType);
+            rewriter.create<ascendc::DuplicateScalarRegOp>(maskedOp.getLoc(), duplicate, source1);
+            source1 = duplicate;
+        }
+        Value destination =
+            rewriter.create<ascendc::MaskRegOp>(maskedOp.getLoc(), ascendc::MaskRegType::get(rewriter.getContext()));
+        auto compare = rewriter.create<ascendc::CompareRegOp>(
+            maskedOp.getLoc(), destination, source0, source1, mask,
+            ascendc::CMPMODEAttr::get(rewriter.getContext(), getCmpMode(maskedOp.getPredicate())));
+        rewriter.replaceOp(this->getReplacedOperation(maskOp, maskedOp), destination);
+        return success();
+    }
+};
+
+// A vector select consumes the condition mask register produced by a compare or a packed-bytes mask load.
+struct ConvertVectorSelect : public ConvertMaskedOp<arith::SelectOp> {
+    using ConvertMaskedOp<arith::SelectOp>::ConvertMaskedOp;
+    using ConvertMaskedOp<arith::SelectOp>::applyPassthru;
+
+    LogicalResult matchAndRewrite(
+        vector::MaskOp maskOp, arith::SelectOp maskedOp, ConversionPatternRewriter& rewriter) const override
+    {
+        auto vectorType = dyn_cast<VectorType>(maskedOp.getResult().getType());
+        if (!vectorType || vectorType.getRank() != 1 || vectorType.getElementType().isInteger(1))
+            return failure();
+        Value condition = rewriter.getRemappedValue(maskedOp.getCondition());
+        Value source0 = rewriter.getRemappedValue(maskedOp.getTrueValue());
+        Value source1 = rewriter.getRemappedValue(maskedOp.getFalseValue());
+        if (!isa<ascendc::MaskRegType>(condition.getType()) || !isa<ascendc::RegTensorType>(source0.getType()) ||
+            !isa<ascendc::RegTensorType>(source1.getType()))
+            return failure();
+
+        Value destination = createRegTensor(rewriter, maskedOp.getLoc(), vectorType.getElementType());
+        rewriter.create<ascendc::SelectRegOp>(maskedOp.getLoc(), destination, source0, source1, condition);
+        Value result = destination;
+        if (maskOp) {
+            FailureOr<Value> mask = this->getMask(maskOp, maskedOp, vectorType, rewriter);
+            if (failed(mask))
+                return failure();
+            result = applyPassthru(maskOp, *mask, destination, maskedOp.getLoc(), rewriter);
+        }
+        rewriter.replaceOp(this->getReplacedOperation(maskOp, maskedOp), result);
+        return success();
+    }
+};
+
 bool isSupportedVectorBroadcast(vector::BroadcastOp op)
 {
-    auto sourceType = dyn_cast<VectorType>(op.getSource().getType());
     auto resultType = op.getResultVectorType();
-    return sourceType && sourceType.getRank() == 1 && resultType.getRank() == 1 && sourceType.getDimSize(0) == 1 &&
-           sourceType.getElementType() == resultType.getElementType() && !resultType.getElementType().isInteger(1);
+    if (resultType.getRank() != 1 || resultType.getElementType().isInteger(1))
+        return false;
+    if (auto sourceType = dyn_cast<VectorType>(op.getSource().getType()))
+        return sourceType.getRank() == 1 && sourceType.getDimSize(0) == 1 &&
+               sourceType.getElementType() == resultType.getElementType();
+    return op.getSource().getType().isIntOrFloat() && op.getSource().getType() == resultType.getElementType();
 }
 
 struct ConvertVectorBroadcast : public OpConversionPattern<vector::BroadcastOp> {
@@ -701,7 +972,7 @@ struct ConvertVectorBroadcast : public OpConversionPattern<vector::BroadcastOp> 
         if (!isSupportedVectorBroadcast(op))
             return failure();
         Value source = rewriter.getRemappedValue(op.getSource());
-        if (!isa<ascendc::RegTensorType>(source.getType()))
+        if (!isa<ascendc::RegTensorType, IntegerType, FloatType>(source.getType()))
             return failure();
 
         Value destination = createRegTensor(rewriter, op.getLoc(), op.getResultVectorType().getElementType());
@@ -719,7 +990,7 @@ bool isSupportedMaskedArithOperation(Operation* op)
     return isa<
         arith::AddFOp, arith::AddIOp, arith::SubFOp, arith::SubIOp, arith::MulFOp, arith::MulIOp, arith::MaximumFOp,
         arith::MinimumFOp, arith::MaxNumFOp, arith::MinNumFOp, arith::MaxSIOp, arith::MinSIOp, arith::DivFOp,
-        arith::DivSIOp, arith::AndIOp, arith::OrIOp, arith::NegFOp>(op);
+        arith::DivSIOp, arith::AndIOp, arith::OrIOp, arith::NegFOp, arith::CmpFOp, arith::CmpIOp, arith::SelectOp>(op);
 }
 
 bool isSupportedVectorConstant(arith::ConstantOp op)
@@ -769,18 +1040,19 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
         target.addDynamicallyLegalOp<
             arith::AddFOp, arith::AddIOp, arith::SubFOp, arith::SubIOp, arith::MulFOp, arith::MulIOp, arith::MaximumFOp,
             arith::MinimumFOp, arith::MaxNumFOp, arith::MinNumFOp, arith::MaxSIOp, arith::MinSIOp, arith::DivFOp,
-            arith::DivSIOp, arith::AndIOp, arith::OrIOp, arith::NegFOp, math::AbsFOp, math::AbsIOp, math::ExpOp,
-            math::LogOp, math::SqrtOp, ascvf2::AddSOp, ascvf2::SubSOp, ascvf2::MulSOp, ascvf2::DivSOp, ascvf2::MinSOp,
-            ascvf2::MaxSOp, ascvf2::ShLSOp, ascvf2::ShRSOp, ascvf2::LeakyReluOp, ascvf2::ReluOp, ascvf2::NotOp,
-            ascvf2::FusedAbsSubOp, ascvf2::FusedExpSubOp>([](Operation* op) {
-            if (isa_and_present<vector::MaskOp>(op->getParentOp()))
-                return true;
-            if (!isSupportedMaskedArithOperation(op) && !isSupportedMaskedMathOperation(op) &&
-                !isSupportedMaskedAscVF2Operation(op))
-                return true;
-            auto vectorType = dyn_cast<VectorType>(op->getResult(0).getType());
-            return !vectorType || vectorType.getRank() != 1;
-        });
+            arith::DivSIOp, arith::AndIOp, arith::OrIOp, arith::NegFOp, arith::CmpFOp, arith::CmpIOp, arith::SelectOp,
+            math::AbsFOp, math::AbsIOp, math::ExpOp, math::LogOp, math::SqrtOp, ascvf2::AddSOp, ascvf2::SubSOp,
+            ascvf2::MulSOp, ascvf2::DivSOp, ascvf2::MinSOp, ascvf2::MaxSOp, ascvf2::ShLSOp, ascvf2::ShRSOp,
+            ascvf2::LeakyReluOp, ascvf2::ReluOp, ascvf2::NotOp, ascvf2::FusedAbsSubOp, ascvf2::FusedExpSubOp>(
+            [](Operation* op) {
+                if (isa_and_present<vector::MaskOp>(op->getParentOp()))
+                    return true;
+                if (!isSupportedMaskedArithOperation(op) && !isSupportedMaskedMathOperation(op) &&
+                    !isSupportedMaskedAscVF2Operation(op))
+                    return true;
+                auto vectorType = dyn_cast<VectorType>(op->getResult(0).getType());
+                return !vectorType || vectorType.getRank() != 1;
+            });
         target.addLegalOp<ascvf2::SimpleMaskRegOp, ascvf2::VFGroupOp, ascvf2::YieldOp, UnrealizedConversionCastOp>();
         target.addIllegalOp<ascvf2::ToBufferOp, ascvf2::ToTensorOp>();
         target.addIllegalOp<memref::AllocaOp>();
@@ -826,10 +1098,12 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
             ConvertVecScalarOp<ascvf2::ShRSOp, ascendc::ShiftRightsRegOp>,
             ConvertVecScalarOp<ascvf2::LeakyReluOp, ascendc::LeakyReluRegOp>,
             ConvertUnaryOp<ascvf2::ReluOp, ascendc::ReluRegOp>, ConvertUnaryOp<ascvf2::NotOp, ascendc::NotRegOp>,
+            ConvertToBuffer, ConvertToTensor, ConvertAlloca, ConvertBarrier, ConvertCreateMask, ConvertConstantMask,
+            ConvertTransferRead, ConvertTransferWrite, ConvertVectorBroadcast, ConvertVectorConstant,
             ConvertBinaryOp<ascvf2::FusedAbsSubOp, ascendc::FusedAbsSubRegOp>,
             ConvertBinaryOp<ascvf2::FusedExpSubOp, ascendc::FusedExpSubRegOp>, ConvertArange, ConvertToBuffer,
-            ConvertToTensor, ConvertAlloca, ConvertBarrier, ConvertCreateMask, ConvertConstantMask, ConvertTransferRead,
-            ConvertTransferWrite, ConvertVectorBroadcast, ConvertVectorConstant,
+            ConvertToTensor, ConvertMaskTransferRead, ConvertMaskTransferWrite, ConvertVectorSelect,
+            ConvertCompare<arith::CmpFOp>, ConvertCompare<arith::CmpIOp>,
             ConvertBinaryOp<arith::AddFOp, ascendc::AddRegOp>, ConvertBinaryOp<arith::AddIOp, ascendc::AddRegOp>,
             ConvertBinaryOp<arith::SubFOp, ascendc::SubRegOp>, ConvertBinaryOp<arith::SubIOp, ascendc::SubRegOp>,
             ConvertBinaryOp<arith::MulFOp, ascendc::MulRegOp>, ConvertBinaryOp<arith::MulIOp, ascendc::MulRegOp>,
@@ -844,12 +1118,10 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
             ConvertUnaryOp<math::SqrtOp, ascendc::SqrtRegOp>>(
             typeConverter, &getContext(), PatternBenefit(AnyPatterns));
         scf::populateSCFStructuralTypeConversionsAndLegality(typeConverter, patterns, target);
-
         if (failed(applyPartialConversion(getOperation(), target, std::move(patterns)))) {
             signalPassFailure();
             return;
         }
-
         SmallVector<Operation*, 16> deadReinterprets;
         func.walk([&](memref::ReinterpretCastOp reinterpret) {
             if (reinterpret->use_empty())

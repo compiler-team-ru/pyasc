@@ -32,9 +32,8 @@ std::optional<ReductionInfo> getSupportedReductionInfo(
     ReductionMode mode)
 {
     if ((kind != asctile::ReduceKind::Sum && kind != asctile::ReduceKind::Max && kind != asctile::ReduceKind::Min) ||
-        inputType.getRank() == 0 || inputType.getLoc() != asctile::TensorLocation::UB ||
-        resultType.getLoc() != asctile::TensorLocation::UB || !inputType.hasStaticShape() ||
-        !resultType.hasStaticShape() || inputType.getElementType() != resultType.getElementType())
+        inputType.getLoc() != asctile::TensorLocation::UB || resultType.getLoc() != asctile::TensorLocation::UB ||
+        inputType.getElementType() != resultType.getElementType())
         return std::nullopt;
     return ReductionInfo{kind, operand, inputType, resultType, mode};
 }
@@ -46,12 +45,18 @@ bool isSupportedBroadcastOperation(Operation* op)
         return false;
     auto sourceType = dyn_cast<asctile::LocalTensorType>(broadcastOp.getOperand().getType());
     auto resultType = dyn_cast<asctile::LocalTensorType>(broadcastOp.getResult().getType());
-    if (!sourceType || !resultType || sourceType.getRank() == 0 || sourceType.getRank() > resultType.getRank() ||
+    if (!sourceType || !resultType || sourceType.getRank() > resultType.getRank() ||
         sourceType.getLoc() != asctile::TensorLocation::UB || resultType.getLoc() != asctile::TensorLocation::UB ||
-        !sourceType.hasStaticShape() || !resultType.hasStaticShape() ||
         sourceType.getElementType() != resultType.getElementType())
         return false;
     if (sourceType.getNumElements() == 1)
+        return true;
+    // A row broadcast replicates a single leading row over the destination rows; the last axis matches and the
+    // destination has more than one row to replicate over.
+    if (sourceType.getRank() == resultType.getRank() && sourceType.getRank() >= 2 &&
+        sourceType.getShape().back() == resultType.getShape().back() &&
+        llvm::all_of(sourceType.getShape().drop_back(), [](int64_t dimension) { return dimension == 1; }) &&
+        llvm::all_of(resultType.getShape().drop_back(), [](int64_t dimension) { return dimension > 1; }))
         return true;
     if (sourceType.getShape().back() != 1)
         return false;
@@ -59,6 +64,61 @@ bool isSupportedBroadcastOperation(Operation* op)
     return llvm::all_of(
         llvm::zip(sourceType.getShape().drop_back(), resultType.getShape().drop_front(resultOffset)),
         [](auto dimensions) { return std::get<0>(dimensions) == std::get<1>(dimensions); });
+}
+
+// Vectorized compare results are i1 tensors whose packed mask chunks are written and read back through UB memory.
+// A chunk covers whole bytes, so the last axis must be a multiple of the byte size. The compare is vectorized on its
+// own, with no requirements on the operations that produce its operands or consume its mask.
+bool isVectorizedCompareOperation(Operation* op)
+{
+    auto resultType = dyn_cast<asctile::LocalTensorType>(op->getResult(0).getType());
+    if (!resultType || !resultType.getElementType().isInteger(1) || resultType.getLoc() != asctile::TensorLocation::UB)
+        return false;
+    if (auto cmpFOp = dyn_cast<arith::CmpFOp>(op)) {
+        switch (cmpFOp.getPredicate()) {
+            case arith::CmpFPredicate::OEQ:
+            case arith::CmpFPredicate::ONE:
+            case arith::CmpFPredicate::OLT:
+            case arith::CmpFPredicate::OLE:
+            case arith::CmpFPredicate::OGT:
+            case arith::CmpFPredicate::OGE:
+                break;
+            default:
+                return false;
+        }
+    }
+    if (auto cmpIOp = dyn_cast<arith::CmpIOp>(op)) {
+        switch (cmpIOp.getPredicate()) {
+            case arith::CmpIPredicate::eq:
+            case arith::CmpIPredicate::ne:
+            case arith::CmpIPredicate::slt:
+            case arith::CmpIPredicate::sle:
+            case arith::CmpIPredicate::sgt:
+            case arith::CmpIPredicate::sge:
+                break;
+            default:
+                return false;
+        }
+    }
+    return true;
+}
+
+// A vectorized select reads the i1 condition as packed mask chunks from UB memory and selects between the arm
+// chunks. The select is vectorized on its own, with no requirements on the compare that produces its condition.
+bool isVectorizedSelectOperation(arith::SelectOp selectOp)
+{
+    auto resultType = dyn_cast<asctile::LocalTensorType>(selectOp.getType());
+    if (!resultType || resultType.getElementType().isInteger(1) || resultType.getLoc() != asctile::TensorLocation::UB)
+        return false;
+    auto conditionType = dyn_cast<asctile::LocalTensorType>(selectOp.getCondition().getType());
+    if (!conditionType || conditionType.getLoc() != asctile::TensorLocation::UB ||
+        conditionType.getShape() != resultType.getShape())
+        return false;
+    return llvm::all_of(ValueRange{selectOp.getTrueValue(), selectOp.getFalseValue()}, [&](Value value) {
+        if (auto tensorType = dyn_cast<asctile::LocalTensorType>(value.getType()))
+            return tensorType.getLoc() == asctile::TensorLocation::UB && tensorType.getShape() == resultType.getShape();
+        return value.getType().isIntOrFloat() && value.getType() == resultType.getElementType();
+    });
 }
 
 } // namespace
@@ -108,10 +168,14 @@ bool isVectorizableGroupOperation(Operation* op)
         return true;
     if (isSupportedBroadcastOperation(op))
         return isPure(op);
+    if (auto selectOp = dyn_cast<arith::SelectOp>(op))
+        return isVectorizedSelectOperation(selectOp);
+    if (isa<asctile::CmpSOp, arith::CmpFOp, arith::CmpIOp>(op))
+        return isVectorizedCompareOperation(op);
     if (!isSupportedElementwiseOperation(op) || !isPure(op) || op->getNumResults() != 1 || op->getNumOperands() == 0)
         return false;
     auto resultType = dyn_cast<asctile::LocalTensorType>(op->getResult(0).getType());
-    if (!resultType || resultType.getLoc() != asctile::TensorLocation::UB || !resultType.hasStaticShape())
+    if (!resultType || resultType.getLoc() != asctile::TensorLocation::UB)
         return false;
     return llvm::all_of(op->getOperands(), [&](Value operand) {
         if (auto operandType = dyn_cast<asctile::LocalTensorType>(operand.getType()))
@@ -196,7 +260,7 @@ std::optional<ReductionInfo> getSupportedReductionInfo(Operation* operation)
     if (auto reduceOp = dyn_cast<asctile::ReduceAs1dOp>(operation)) {
         auto inputType = dyn_cast<asctile::LocalTensorType>(reduceOp.getOperand().getType());
         auto resultType = dyn_cast<asctile::LocalTensorType>(reduceOp.getResult().getType());
-        if (!inputType || !resultType || resultType.getRank() == 0 || resultType.getNumElements() != 1)
+        if (!inputType || !resultType || resultType.getNumElements() != 1)
             return std::nullopt;
         return getSupportedReductionInfo(
             reduceOp.getKind(), reduceOp.getOperand(), inputType, resultType, ReductionMode::AllElements);

@@ -85,6 +85,22 @@ func.func @row_broadcast_keeps_shape(%arg0: tensor<32x1xf32, #asctile.local<UB>>
   return %1 : tensor<32x32xf32, #asctile.local<UB>>
 }
 
+// CHECK-LABEL: func.func @row_broadcast_copies_rows(%arg0: tensor<1x32xf32, #asctile.local<UB>>, %arg1: tensor<16x32xf32, #asctile.local<UB>>) -> tensor<16x32xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: %[[DST_BUF:.*]] = memref.alloca() : memref<16x32xf32, 26>
+// CHECK: %[[SRC_BUF:.*]] = ascvf2.to_buffer %arg0 : tensor<1x32xf32, #asctile.local<UB>> to memref<1x32xf32, 26>
+// CHECK: affine.for %arg2 = 0 to 16 {
+// CHECK: affine.for %arg3 = 0 to 32 step 32 {
+// CHECK: vector.transfer_read %[[SRC_BUF]]{{\[}}%c0, %arg3{{\]}}, {{.*}}{in_bounds = [true]} : memref<1x32xf32, 26>, vector<32xf32>
+// CHECK: vector.transfer_write {{.*}}, %[[DST_BUF]][%arg2, %arg3], {{.*}}{in_bounds = [true]} : vector<32xf32>, memref<16x32xf32, 26>
+// CHECK: }
+// CHECK: }
+// CHECK: ascvf2.to_tensor
+// CHECK-NOT: vector.broadcast
+func.func @row_broadcast_copies_rows(%arg0: tensor<1x32xf32, #asctile.local<UB>>, %arg1: tensor<16x32xf32, #asctile.local<UB>>) -> tensor<16x32xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %0 = asctile.broadcast %arg0 : tensor<1x32xf32, #asctile.local<UB>> to tensor<16x32xf32, #asctile.local<UB>>
+  return %0 : tensor<16x32xf32, #asctile.local<UB>>
+}
+
 // CHECK-LABEL: func.func @final_axis_reduction(%arg0: tensor<2x129xf32, #asctile.local<UB>>, %arg1: tensor<2x129xf32, #asctile.local<UB>>) -> tensor<2x1xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
 // CHECK: affine.for %arg2 = 0 to 2 {
 // CHECK: affine.for %arg3 = 0 to 129 step 64 iter_args(%arg4 = %{{.+}}) -> (vector<64xf32>) {
@@ -164,6 +180,147 @@ func.func @asctile_fused_operations(%arg0: tensor<70xf32, #asctile.local<UB>>, %
   %0 = asctile.fused_abs_sub %arg0, %arg1 : tensor<70xf32, #asctile.local<UB>>
   %1 = asctile.fused_exp_sub %0, %arg1 : tensor<70xf32, #asctile.local<UB>>
   return %1 : tensor<70xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @select_with_scalar_compare(%arg0: tensor<64xi8, #asctile.local<UB>>, %arg1: tensor<64xf32, #asctile.local<UB>>, %arg2: tensor<64xf32, #asctile.local<UB>>) -> tensor<64xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: %[[MASK_BUF:.*]] = memref.alloca() : memref<64xi1, 26>
+// CHECK: affine.for %arg3 = 0 to 64 step 64 {
+// CHECK: vector.transfer_read {{.*}} : memref<64xi8, 26>, vector<64xi8>
+// CHECK: arith.cmpi ne
+// CHECK: vector.transfer_write {{.*}} : vector<64xi1>, memref<64xi1, 26>
+// CHECK: }
+// CHECK: %[[DST_BUF:.*]] = memref.alloca() : memref<64xf32, 26>
+// CHECK: affine.for %arg3 = 0 to 64 step 64 {
+// CHECK: vector.transfer_read {{.*}}%[[MASK_BUF]]{{.*}} : memref<64xi1, 26>, vector<64xi1>
+// CHECK: vector.transfer_read {{.*}} : memref<64xf32, 26>, vector<64xf32>
+// CHECK: vector.transfer_read {{.*}} : memref<64xf32, 26>, vector<64xf32>
+// CHECK: arith.select
+// CHECK: vector.transfer_write {{.*}} : vector<64xf32>, memref<64xf32, 26>
+// CHECK: }
+// CHECK: ascvf2.to_tensor
+// CHECK-NOT: asctile.cmps
+func.func @select_with_scalar_compare(%arg0: tensor<64xi8, #asctile.local<UB>>, %arg1: tensor<64xf32, #asctile.local<UB>>, %arg2: tensor<64xf32, #asctile.local<UB>>) -> tensor<64xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %c0_i8 = arith.constant 0 : i8
+  %0 = asctile.cmps NE %arg0, %c0_i8 : tensor<64xi8, #asctile.local<UB>>
+  %1 = arith.select %0, %arg1, %arg2 : tensor<64xi1, #asctile.local<UB>>, tensor<64xf32, #asctile.local<UB>>
+  return %1 : tensor<64xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @select_with_tail_mask(%arg0: tensor<72xi8, #asctile.local<UB>>, %arg1: tensor<72xf32, #asctile.local<UB>>, %arg2: tensor<72xf32, #asctile.local<UB>>) -> tensor<72xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: affine.for %arg3 = 0 to 72 step 72 {
+// CHECK: affine.apply #{{.*}}
+// CHECK: vector.create_mask
+// CHECK: vector.transfer_read %{{.+}} : memref<72xi8, 26>, vector<72xi8>
+// CHECK: arith.cmpi ne
+// CHECK: vector.transfer_write {{.*}} : vector<72xi1>, memref<72xi1, 26>
+// CHECK: }
+// CHECK: affine.for %arg3 = 0 to 72 step 64 {
+// CHECK: affine.apply #{{.*}}
+// CHECK: vector.create_mask
+// CHECK: vector.transfer_read {{.*}} : memref<72xi1, 26>, vector<64xi1>
+// CHECK: arith.select
+// CHECK: vector.transfer_write {{.*}} : vector<64xf32>, memref<72xf32, 26>
+// CHECK: ascvf2.to_tensor
+func.func @select_with_tail_mask(%arg0: tensor<72xi8, #asctile.local<UB>>, %arg1: tensor<72xf32, #asctile.local<UB>>, %arg2: tensor<72xf32, #asctile.local<UB>>) -> tensor<72xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %c0_i8 = arith.constant 0 : i8
+  %0 = asctile.cmps NE %arg0, %c0_i8 : tensor<72xi8, #asctile.local<UB>>
+  %1 = arith.select %0, %arg1, %arg2 : tensor<72xi1, #asctile.local<UB>>, tensor<72xf32, #asctile.local<UB>>
+  return %1 : tensor<72xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @select_with_tensor_compare(%arg0: tensor<64xi32, #asctile.local<UB>>, %arg1: tensor<64xi32, #asctile.local<UB>>) -> tensor<64xi32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: affine.for %arg2 = 0 to 64 step 64 {
+// CHECK: vector.transfer_read {{.*}} : memref<64xi32, 26>, vector<64xi32>
+// CHECK: vector.transfer_read {{.*}} : memref<64xi32, 26>, vector<64xi32>
+// CHECK: arith.cmpi sgt
+// CHECK: vector.transfer_write {{.*}} : vector<64xi1>, memref<64xi1, 26>
+// CHECK: }
+// CHECK: affine.for %arg2 = 0 to 64 step 64 {
+// CHECK: vector.transfer_read {{.*}} : memref<64xi1, 26>, vector<64xi1>
+// CHECK: vector.transfer_read {{.*}} : memref<64xi32, 26>, vector<64xi32>
+// CHECK: vector.transfer_read {{.*}} : memref<64xi32, 26>, vector<64xi32>
+// CHECK: arith.select
+// CHECK: vector.transfer_write {{.*}} : vector<64xi32>, memref<64xi32, 26>
+func.func @select_with_tensor_compare(%arg0: tensor<64xi32, #asctile.local<UB>>, %arg1: tensor<64xi32, #asctile.local<UB>>) -> tensor<64xi32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %0 = arith.cmpi sgt, %arg0, %arg1 : tensor<64xi32, #asctile.local<UB>>
+  %1 = arith.select %0, %arg0, %arg1 : tensor<64xi1, #asctile.local<UB>>, tensor<64xi32, #asctile.local<UB>>
+  return %1 : tensor<64xi32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @select_with_runtime_scalar_compare(%arg0: tensor<64xf16, #asctile.local<UB>>{{.*}}) -> tensor<64xf16, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: affine.for %arg3 = 0 to 64 step 64 {
+// CHECK: vector.transfer_read {{.*}} : memref<64xf16, 26>, vector<64xf16>
+// CHECK: vector.broadcast {{.*}} : f16 to vector<64xf16>
+// CHECK: arith.cmpf olt
+// CHECK: vector.transfer_write {{.*}} : vector<64xi1>, memref<64xi1, 26>
+// CHECK: }
+// CHECK: affine.for %arg3 = 0 to 64 step 64 {
+// CHECK: vector.transfer_read {{.*}} : memref<64xi1, 26>, vector<64xi1>
+// CHECK: vector.transfer_read {{.*}} : memref<64xf16, 26>, vector<64xf16>
+// CHECK: vector.transfer_read {{.*}} : memref<64xf16, 26>, vector<64xf16>
+// CHECK: arith.select
+// CHECK: vector.transfer_write {{.*}} : vector<64xf16>, memref<64xf16, 26>
+func.func @select_with_runtime_scalar_compare(%arg0: tensor<64xf16, #asctile.local<UB>>, %arg1: tensor<64xf16, #asctile.local<UB>>, %scalar: f16) -> tensor<64xf16, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %0 = asctile.cmps LT %arg0, %scalar : tensor<64xf16, #asctile.local<UB>>
+  %1 = arith.select %0, %arg0, %arg1 : tensor<64xi1, #asctile.local<UB>>, tensor<64xf16, #asctile.local<UB>>
+  return %1 : tensor<64xf16, #asctile.local<UB>>
+}
+
+// A compare is vectorized on its own and returns the packed i1 mask tensor.
+// CHECK-LABEL: func.func @standalone_compare(%arg0: tensor<64xf32, #asctile.local<UB>>, %arg1: tensor<64xf32, #asctile.local<UB>>) -> tensor<64xi1, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: %[[MASK_BUF:.*]] = memref.alloca() : memref<64xi1, 26>
+// CHECK: affine.for %arg2 = 0 to 64 step 64 {
+// CHECK: vector.transfer_read {{.*}} : memref<64xf32, 26>, vector<64xf32>
+// CHECK: vector.transfer_read {{.*}} : memref<64xf32, 26>, vector<64xf32>
+// CHECK: arith.cmpf ogt
+// CHECK: vector.transfer_write {{.*}} : vector<64xi1>, memref<64xi1, 26>
+// CHECK: }
+// CHECK: ascvf2.to_tensor
+func.func @standalone_compare(%arg0: tensor<64xf32, #asctile.local<UB>>, %arg1: tensor<64xf32, #asctile.local<UB>>) -> tensor<64xi1, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %0 = arith.cmpf ogt, %arg0, %arg1 : tensor<64xf32, #asctile.local<UB>>
+  return %0 : tensor<64xi1, #asctile.local<UB>>
+}
+
+// A select consumes the i1 condition tensor without any requirements on the compare that produced it.
+// CHECK-LABEL: func.func @select_with_mask_argument(%arg0: tensor<64xi1, #asctile.local<UB>>, %arg1: tensor<64xf32, #asctile.local<UB>>, %arg2: tensor<64xf32, #asctile.local<UB>>) -> tensor<64xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: %[[DST_BUF:.*]] = memref.alloca() : memref<64xf32, 26>
+// CHECK: affine.for %arg3 = 0 to 64 step 64 {
+// CHECK: vector.transfer_read {{.*}} : memref<64xi1, 26>, vector<64xi1>
+// CHECK: vector.transfer_read {{.*}} : memref<64xf32, 26>, vector<64xf32>
+// CHECK: vector.transfer_read {{.*}} : memref<64xf32, 26>, vector<64xf32>
+// CHECK: arith.select
+// CHECK: vector.transfer_write {{.*}} : vector<64xf32>, memref<64xf32, 26>
+// CHECK: }
+// CHECK: ascvf2.to_tensor
+func.func @select_with_mask_argument(%arg0: tensor<64xi1, #asctile.local<UB>>, %arg1: tensor<64xf32, #asctile.local<UB>>, %arg2: tensor<64xf32, #asctile.local<UB>>) -> tensor<64xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %0 = arith.select %arg0, %arg1, %arg2 : tensor<64xi1, #asctile.local<UB>>, tensor<64xf32, #asctile.local<UB>>
+  return %0 : tensor<64xf32, #asctile.local<UB>>
+}
+
+// Sub-register mask chunks follow the AscVF layout: the compare writes register-sized mask units through UB memory.
+// CHECK-LABEL: func.func @select_with_small_mask(%arg0: tensor<5x1xf32, #asctile.local<UB>>, %arg1: tensor<5x1xf32, #asctile.local<UB>>) -> tensor<5x1xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: %[[MASK_BUF:.*]] = memref.alloca() : memref<5x1xi1, 26>
+// CHECK: affine.for %arg2 = 0 to 5 {
+// CHECK: affine.for %arg3 = 0 to 1 {
+// CHECK: vector.transfer_read {{.*}} : memref<5x1xf32, 26>, vector<1xf32>
+// CHECK: arith.cmpf ogt
+// CHECK: vector.transfer_write {{.*}} : vector<1xi1>, memref<5x1xi1, 26>
+// CHECK: }
+// CHECK: }
+// CHECK: %[[DST_BUF:.*]] = memref.alloca() : memref<5x1xf32, 26>
+// CHECK: affine.for %arg2 = 0 to 5 {
+// CHECK: affine.for %arg3 = 0 to 1 {
+// CHECK: vector.transfer_read {{.*}}%[[MASK_BUF]]{{.*}} : memref<5x1xi1, 26>, vector<1xi1>
+// CHECK: arith.select
+// CHECK: vector.transfer_write {{.*}} : vector<1xf32>, memref<5x1xf32, 26>
+// CHECK: }
+// CHECK: }
+// CHECK: ascvf2.to_tensor
+func.func @select_with_small_mask(%arg0: tensor<5x1xf32, #asctile.local<UB>>, %arg1: tensor<5x1xf32, #asctile.local<UB>>) -> tensor<5x1xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %cst = arith.constant 0.0 : f32
+  %0 = asctile.cmps GT %arg0, %cst : tensor<5x1xf32, #asctile.local<UB>>
+  %1 = arith.select %0, %arg0, %arg1 : tensor<5x1xi1, #asctile.local<UB>>, tensor<5x1xf32, #asctile.local<UB>>
+  return %1 : tensor<5x1xf32, #asctile.local<UB>>
 }
 
 }
