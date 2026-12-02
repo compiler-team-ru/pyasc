@@ -154,6 +154,7 @@ class Compiler(CompilerBase):
         asctile.passes.asctile.add_merge_cv_groups(pm)
         if not self.options.debug:
             asctile.passes.ascendc.add_remove_debug_ops(pm)
+        asctile.passes.asclower.add_expand_math(pm)
         if self.options.vf_fusion == 2:
             asctile.passes.ascvf2.add_outline_vf_group(pm)
             passes.common.add_canonicalizer(pm)
@@ -182,7 +183,6 @@ class Compiler(CompilerBase):
             asctile.passes.ascvf2.add_expand_simple_mask_reg(pm)
             passes.common.add_inliner(pm)
             passes.common.add_symbol_dce(pm)
-        asctile.passes.asclower.add_expand_math(pm)
         asctile.passes.asclower.add_redress_i1_tensor(pm)
         asctile.passes.asclower.add_lower_arith(pm)
         asctile.passes.asclower.add_lower_arith_binary(pm)
