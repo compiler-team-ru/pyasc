@@ -73,9 +73,11 @@ void createDataCopyIfNeeded(scf::ForOp forOp)
     createResultDataCopy(forOp);
 
     auto isUBTensor = [](Value val) {
-        auto argPos = ascendc::TPosition::MAX;
-        if (auto tensor = val.getDefiningOp<ascendc::LocalTensorAutoOp>())
-            argPos = tensor.getPosition();
+        // Resolve through if_aiv/if_aic results, reinterpret_cast, subindex and outer loop iter args.
+        auto tensor = ascendc::getAllocationRoot(val);
+        if (!tensor)
+            return false;
+        auto argPos = tensor.getPosition();
         return argPos == ascendc::TPosition::VECCALC || argPos == ascendc::TPosition::VECIN ||
                argPos == ascendc::TPosition::VECOUT;
     };

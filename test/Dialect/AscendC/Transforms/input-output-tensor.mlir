@@ -311,3 +311,90 @@ func.func @scf_for_yielded_from_if_aiv(%arg0: !ascendc.global_tensor<*xf32>) {
     }
     return
 }
+
+// CHECK-LABEL: func.func @scf_for_iter_arg_init_from_if_aiv_used_after(%arg0: !ascendc.global_tensor<*xf32>) {
+// CHECK:         %0 = ascendc.local_tensor_auto veccalc() : <16xf32>
+// CHECK-NEXT:    %1 = ascendc.if_aiv(%0 : !ascendc.local_tensor<16xf32>) -> !ascendc.local_tensor<16xf32> {
+// CHECK-NEXT:      %3 = ascendc.local_tensor_auto veccalc() input : <16xf32>
+// CHECK-NEXT:      ascendc.data_copy_l2 %3, %arg0, %c16_i64 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<16xf32>, !ascendc.global_tensor<*xf32>, i64
+// CHECK-NEXT:      ascendc.yield %3 : !ascendc.local_tensor<16xf32>
+// CHECK-NEXT:    }
+// CHECK-NEXT:    %2 = scf.for %arg1 = %c0 to %c10 step %c1 iter_args(%arg2 = %1) -> (!ascendc.local_tensor<16xf32>) {
+// CHECK-NEXT:      %3 = ascendc.if_aiv(%arg2 : !ascendc.local_tensor<16xf32>) -> !ascendc.local_tensor<16xf32> {
+// CHECK-NEXT:        %4 = ascendc.local_tensor_auto veccalc() input : <16xf32>
+// CHECK-NEXT:        ascendc.data_copy_l2 %4, %arg0, %c16_i64 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<16xf32>, !ascendc.global_tensor<*xf32>, i64
+// CHECK-NEXT:        %5 = ascendc.local_tensor_auto veccalc() : <16xf32>
+// CHECK-NEXT:        ascendc.max_l2 %5, %arg2, %4, %c16_i64 : !ascendc.local_tensor<16xf32>, !ascendc.local_tensor<16xf32>, !ascendc.local_tensor<16xf32>, i64
+// CHECK-NEXT:        %6 = ascendc.local_tensor_auto veccalc() : <16xf32>
+// CHECK-NEXT:        ascendc.fused_exp_sub_l2 %6, %arg2, %5, %c16_i64 : !ascendc.local_tensor<16xf32>, !ascendc.local_tensor<16xf32>, !ascendc.local_tensor<16xf32>, i64
+// CHECK-NEXT:        %7 = ascendc.local_tensor_auto veccalc() : <16xf32>
+// CHECK-NEXT:        ascendc.if_aiv {
+// CHECK-NEXT:          %c16_i64_0 = arith.constant 16 : i64
+// CHECK-NEXT:          ascendc.data_copy_l2 %7, %5, %c16_i64_0 {direction = #ascendc.copy_direction<veccalc, veccalc>} : !ascendc.local_tensor<16xf32>, !ascendc.local_tensor<16xf32>, i64
+// CHECK-NEXT:        }
+// CHECK-NEXT:        ascendc.yield %7 : !ascendc.local_tensor<16xf32>
+// CHECK-NEXT:      }
+// CHECK-NEXT:      scf.yield %3 : !ascendc.local_tensor<16xf32>
+// CHECK-NEXT:    }
+// CHECK-NEXT:    return
+// CHECK-NEXT:  }
+func.func @scf_for_iter_arg_init_from_if_aiv_used_after(%arg0: !ascendc.global_tensor<*xf32>) {
+    %c0 = arith.constant 0 : index
+    %c10 = arith.constant 10 : index
+    %c1 = arith.constant 1 : index
+    %c16_i64 = arith.constant 16 : i64
+    %seed = ascendc.local_tensor_auto veccalc() : <16xf32>
+    %init = ascendc.if_aiv(%seed : !ascendc.local_tensor<16xf32>) -> !ascendc.local_tensor<16xf32> {
+        %prologue = ascendc.local_tensor_auto veccalc() : <16xf32>
+        ascendc.data_copy_l2 %prologue, %arg0, %c16_i64 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<16xf32>, !ascendc.global_tensor<*xf32>, i64
+        ascendc.yield %prologue : !ascendc.local_tensor<16xf32>
+    }
+    %result = scf.for %i = %c0 to %c10 step %c1 iter_args(%max_old = %init) -> (!ascendc.local_tensor<16xf32>) {
+        %r = ascendc.if_aiv(%max_old : !ascendc.local_tensor<16xf32>) -> !ascendc.local_tensor<16xf32> {
+            %rowmax = ascendc.local_tensor_auto veccalc() : <16xf32>
+            ascendc.data_copy_l2 %rowmax, %arg0, %c16_i64 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<16xf32>, !ascendc.global_tensor<*xf32>, i64
+            %xmax = ascendc.local_tensor_auto veccalc() : <16xf32>
+            ascendc.max_l2 %xmax, %max_old, %rowmax, %c16_i64 : !ascendc.local_tensor<16xf32>, !ascendc.local_tensor<16xf32>, !ascendc.local_tensor<16xf32>, i64
+            %expmax = ascendc.local_tensor_auto veccalc() : <16xf32>
+            ascendc.fused_exp_sub_l2 %expmax, %max_old, %xmax, %c16_i64 : !ascendc.local_tensor<16xf32>, !ascendc.local_tensor<16xf32>, !ascendc.local_tensor<16xf32>, i64
+            ascendc.yield %xmax : !ascendc.local_tensor<16xf32>
+        }
+        scf.yield %r : !ascendc.local_tensor<16xf32>
+    }
+    return
+}
+
+// CHECK-LABEL: func.func @scf_for_iter_arg_init_from_if_aiv_not_used_after(%arg0: !ascendc.global_tensor<*xf32>) {
+// CHECK:         %2 = scf.for %arg1 = %c0 to %c10 step %c1 iter_args(%arg2 = %1) -> (!ascendc.local_tensor<16xf32>) {
+// CHECK:           %5 = ascendc.local_tensor_auto veccalc() : <16xf32>
+// CHECK:           ascendc.max_l2 %5, %arg2, %4, %c16_i64 : !ascendc.local_tensor<16xf32>, !ascendc.local_tensor<16xf32>, !ascendc.local_tensor<16xf32>, i64
+// CHECK-NOT:       direction = #ascendc.copy_direction<veccalc, veccalc>
+// CHECK:           ascendc.yield %5 : !ascendc.local_tensor<16xf32>
+// CHECK-NEXT:      }
+// CHECK-NEXT:      scf.yield %3 : !ascendc.local_tensor<16xf32>
+// CHECK-NEXT:    }
+// CHECK-NEXT:    return
+// CHECK-NEXT:  }
+func.func @scf_for_iter_arg_init_from_if_aiv_not_used_after(%arg0: !ascendc.global_tensor<*xf32>) {
+    %c0 = arith.constant 0 : index
+    %c10 = arith.constant 10 : index
+    %c1 = arith.constant 1 : index
+    %c16_i64 = arith.constant 16 : i64
+    %seed = ascendc.local_tensor_auto veccalc() : <16xf32>
+    %init = ascendc.if_aiv(%seed : !ascendc.local_tensor<16xf32>) -> !ascendc.local_tensor<16xf32> {
+        %prologue = ascendc.local_tensor_auto veccalc() : <16xf32>
+        ascendc.data_copy_l2 %prologue, %arg0, %c16_i64 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<16xf32>, !ascendc.global_tensor<*xf32>, i64
+        ascendc.yield %prologue : !ascendc.local_tensor<16xf32>
+    }
+    %result = scf.for %i = %c0 to %c10 step %c1 iter_args(%max_old = %init) -> (!ascendc.local_tensor<16xf32>) {
+        %r = ascendc.if_aiv(%max_old : !ascendc.local_tensor<16xf32>) -> !ascendc.local_tensor<16xf32> {
+            %rowmax = ascendc.local_tensor_auto veccalc() : <16xf32>
+            ascendc.data_copy_l2 %rowmax, %arg0, %c16_i64 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<16xf32>, !ascendc.global_tensor<*xf32>, i64
+            %xmax = ascendc.local_tensor_auto veccalc() : <16xf32>
+            ascendc.max_l2 %xmax, %max_old, %rowmax, %c16_i64 : !ascendc.local_tensor<16xf32>, !ascendc.local_tensor<16xf32>, !ascendc.local_tensor<16xf32>, i64
+            ascendc.yield %xmax : !ascendc.local_tensor<16xf32>
+        }
+        scf.yield %r : !ascendc.local_tensor<16xf32>
+    }
+    return
+}
