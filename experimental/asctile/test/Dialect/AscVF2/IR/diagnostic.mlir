@@ -70,3 +70,19 @@ func.func @reject_simple_mask_both_counts(%arg0: index) -> !ascendc.mask_reg {
   %mask = ascvf2.simple_mask_reg f32 static 4 dynamic %arg0 : !ascendc.mask_reg
   return %mask : !ascendc.mask_reg
 }
+
+// -----
+
+func.func @reject_arange_scalar_type_mismatch(%arg0: i32) -> vector<64xf32> {
+  // expected-error@+1 {{failed to verify that all of {scalar, result} have same element type}}
+  %result = ascvf2.arange %arg0 : i32 to vector<64xf32>
+  return %result : vector<64xf32>
+}
+
+// -----
+
+func.func @reject_arange_result_rank(%arg0: f32) -> vector<4x4xf32> {
+  // expected-error@+1 {{values of ranks 1, but got 'vector<4x4xf32>'}}
+  %result = ascvf2.arange %arg0 : f32 to vector<4x4xf32>
+  return %result : vector<4x4xf32>
+}

@@ -116,6 +116,18 @@ def SimpleMaskRegOp : AscVF2_Op<"simple_mask_reg", [Pure]> {
   let hasVerifier = 1;
 }
 
+def ArangeOp : AscVF2_Op<"arange", [Pure, AllElementTypesMatch<["scalar", "result"]>]> {
+  let summary = "Generate consecutive indices in a rank-one vector";
+  let description = [{
+    Computes result[j] = scalar + j, matching the default increasing mode of
+    `AscendC::Reg::Arange`. General arithmetic progressions are formed from this
+    primitive and vector-scalar SSA operations before register lowering.
+  }];
+  let arguments = (ins AnyTypeOf<[I16, I32, I64, F16, F32]>:$scalar);
+  let results = (outs VectorOfRankAndType<[1], [I16, I32, I64, F16, F32]>:$result);
+  let assemblyFormat = "$scalar attr-dict `:` type($scalar) `to` type($result)";
+}
+
 class AscVF2_VecScalarOp<string mnemonic, string opSummary>
     : AscVF2_Op<mnemonic, [Pure, AllTypesMatch<["base", "result"]>, AllElementTypesMatch<["base", "value"]>]> {
   let summary = opSummary;

@@ -244,11 +244,12 @@ def ShrinkVFSignature : Pass<"ascvf2-shrink-vf-signature", "ModuleOp"> {
 }
 
 def Vectorize : Pass<"ascvf2-vectorize", "func::FuncOp"> {
-  let summary = "Converts AscVF2 elementwise groups to affine and vector operations";
+  let summary = "Converts AscVF2 elementwise and arange groups to affine and vector operations";
   let description = [{
-    Converts each supported elementwise arith or math operation inside an AscVF2 group to same-shaped UB memrefs, masked
-    affine loops, and vector transfer/compute operations. Supported final-axis reductions accumulate lane-wise and emit\
-    one ascvf2.reduce after the chunk loop. The prototype materializes one result and loop per grouped operation.
+    Converts each supported elementwise arith or math operation and each supported asctile.arange inside an AscVF2 group
+    to same-shaped UB memrefs, masked affine loops, and vector transfer/compute operations. AscTile arange is decomposed
+    into a unit-stride ascvf2.arange and vector SSA operations. Supported final-axis reductions accumulate lane-wise and
+    emit one ascvf2.reduce after the chunk loop. The prototype materializes one result and loop per grouped operation.
   }];
   let constructor = "mlir::ascvf2::createVectorizePass()";
   let dependentDialects = [

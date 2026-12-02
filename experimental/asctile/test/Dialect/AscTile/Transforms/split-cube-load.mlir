@@ -77,7 +77,7 @@ func.func @loop_carried_l1_to_l0a(%arg0: tensor<64x128xf16, #asctile.global>, %l
   }
   return %0 : tensor<64x64xf16, #asctile.local<L1>>
 }
- 
+
 // CHECK-LABEL: func.func @loop_carried_l1_to_l0b(
 // CHECK-NOT: asctile.is_matrix_a
 // CHECK: return %{{.*}} : tensor<64x64xf16, #asctile.local<L1>>

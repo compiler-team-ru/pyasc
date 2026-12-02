@@ -242,11 +242,34 @@ struct ConvertVecScalarDupOp : public ConvertMaskedOp<SourceOp> {
     }
 };
 
+struct ConvertArange : public ConvertMaskedOp<ascvf2::ArangeOp> {
+    using ConvertMaskedOp<ascvf2::ArangeOp>::ConvertMaskedOp;
+
+    LogicalResult matchAndRewrite(
+        vector::MaskOp maskOp, ascvf2::ArangeOp maskedOp, ConversionPatternRewriter& rewriter) const override
+    {
+        auto vectorType = dyn_cast<VectorType>(maskedOp.getResult().getType());
+        if (!vectorType || vectorType.getRank() != 1 || vectorType.getScalableDims()[0])
+            return failure();
+
+        Value scalar = rewriter.getRemappedValue(maskedOp.getScalar());
+        if (!scalar.getType().isIntOrFloat() || scalar.getType() != vectorType.getElementType())
+            return failure();
+
+        Value mask = maskOp ? rewriter.getRemappedValue(maskOp.getMask()) : Value{};
+        Value destination = createRegTensor(rewriter, maskedOp.getLoc(), vectorType.getElementType());
+        rewriter.create<ascendc::ArangeRegOp>(maskedOp.getLoc(), destination, scalar);
+        Value result = applyPassthru(maskOp, mask, destination, maskedOp.getLoc(), rewriter);
+        rewriter.replaceOp(this->getReplacedOperation(maskOp, maskedOp), result);
+        return success();
+    }
+};
+
 bool isSupportedMaskedAscVF2Operation(Operation* op)
 {
     return isa<
         ascvf2::AddSOp, ascvf2::SubSOp, ascvf2::MulSOp, ascvf2::DivSOp, ascvf2::MinSOp, ascvf2::MaxSOp, ascvf2::ShLSOp,
-        ascvf2::ShRSOp, ascvf2::LeakyReluOp, ascvf2::ReluOp, ascvf2::NotOp, ascvf2::FusedAbsSubOp,
+        ascvf2::ShRSOp, ascvf2::LeakyReluOp, ascvf2::ReluOp, ascvf2::NotOp, ascvf2::ArangeOp, ascvf2::FusedAbsSubOp,
         ascvf2::FusedExpSubOp>(op);
 }
 
@@ -804,8 +827,8 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
             ConvertVecScalarOp<ascvf2::LeakyReluOp, ascendc::LeakyReluRegOp>,
             ConvertUnaryOp<ascvf2::ReluOp, ascendc::ReluRegOp>, ConvertUnaryOp<ascvf2::NotOp, ascendc::NotRegOp>,
             ConvertBinaryOp<ascvf2::FusedAbsSubOp, ascendc::FusedAbsSubRegOp>,
-            ConvertBinaryOp<ascvf2::FusedExpSubOp, ascendc::FusedExpSubRegOp>, ConvertToBuffer, ConvertToTensor,
-            ConvertAlloca, ConvertBarrier, ConvertCreateMask, ConvertConstantMask, ConvertTransferRead,
+            ConvertBinaryOp<ascvf2::FusedExpSubOp, ascendc::FusedExpSubRegOp>, ConvertArange, ConvertToBuffer,
+            ConvertToTensor, ConvertAlloca, ConvertBarrier, ConvertCreateMask, ConvertConstantMask, ConvertTransferRead,
             ConvertTransferWrite, ConvertVectorBroadcast, ConvertVectorConstant,
             ConvertBinaryOp<arith::AddFOp, ascendc::AddRegOp>, ConvertBinaryOp<arith::AddIOp, ascendc::AddRegOp>,
             ConvertBinaryOp<arith::SubFOp, ascendc::SubRegOp>, ConvertBinaryOp<arith::SubIOp, ascendc::SubRegOp>,

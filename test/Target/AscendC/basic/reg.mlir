@@ -251,3 +251,12 @@ func.func @emit_vecscalar_reg(%dst: !ascendc.reg_tensor<f32>, %src: !ascendc.reg
   ascendc.shift_rights_reg %dst, %src, %scalar, %mask : !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, f32, !ascendc.mask_reg
   return
 }
+
+// CHECK-LABEL:void emit_arange_reg(AscendC::Reg::RegTensor<float> v1, float v2) {
+// CHECK-NEXT:  AscendC::Reg::Arange(v1, v2);
+// CHECK-NEXT:  return;
+// CHECK-NEXT:}
+func.func @emit_arange_reg(%dstReg: !ascendc.reg_tensor<f32>, %scalar: f32) {
+  ascendc.arange_reg %dstReg, %scalar : !ascendc.reg_tensor<f32>, f32
+  return
+}

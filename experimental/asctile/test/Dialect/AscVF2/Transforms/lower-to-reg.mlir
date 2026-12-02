@@ -269,6 +269,29 @@ func.func @convert_for_edge(%arg0: index, %arg1: index, %arg2: index) -> vector<
   return %loop : vector<4xf32>
 }
 
+// CHECK-LABEL: func.func @lower_arange
+// CHECK-NEXT: %0 = ascendc.reg_tensor : <f32>
+// CHECK-NEXT: ascendc.arange_reg %0, %arg0 : !ascendc.reg_tensor<f32>, f32
+// CHECK-NEXT: %1 = builtin.unrealized_conversion_cast %0 : !ascendc.reg_tensor<f32> to vector<64xf32>
+// CHECK-NEXT: return %1 : vector<64xf32>
+// CHECK-NEXT: }
+func.func @lower_arange(%arg0: f32) -> vector<64xf32> attributes {ascvf2.vector_func} {
+  %result = ascvf2.arange %arg0 : f32 to vector<64xf32>
+  return %result : vector<64xf32>
+}
+
+// CHECK-LABEL: func.func @lower_masked_arange
+// CHECK: %[[MASK:.*]] = ascvf2.simple_mask_reg f32 dynamic %arg1 : !ascendc.mask_reg
+// CHECK: ascendc.arange_reg
+// CHECK: ascendc.select_reg {{.*}}, %[[MASK]] : !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
+// CHECK-NOT: vector.mask
+// CHECK: return
+func.func @lower_masked_arange(%arg0: f32, %arg1: index, %passthru: vector<4xf32>) -> vector<4xf32> attributes {ascvf2.vector_func} {
+  %mask = vector.create_mask %arg1 : vector<4xi1>
+  %result = vector.mask %mask, %passthru { ascvf2.arange %arg0 : f32 to vector<4xf32> } : vector<4xi1> -> vector<4xf32>
+  return %result : vector<4xf32>
+}
+
 // CHECK-LABEL: func.func @lower_aligned_transfer_read(%arg0: memref<64xf32, 26>) -> vector<64xf32> attributes {ascvf2.vector_func} {
 // CHECK: %0 = ascendc.reg_tensor : <f32>
 // CHECK: %1 = emitasc.ptr_offset %arg0[%c0] : memref<64xf32, 26>, memref<64xf32, 26>

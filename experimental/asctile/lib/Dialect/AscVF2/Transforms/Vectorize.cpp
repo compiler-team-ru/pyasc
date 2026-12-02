@@ -47,6 +47,7 @@ struct ChunkContext {
     AffineMap transferMap;
     ArrayAttr inBounds;
     Value mask;
+    affine::AffineForOp chunkLoop;
 };
 
 class RewriterAdaptor {
@@ -77,7 +78,8 @@ public:
     }
 
     ChunkContext createChunkContext(
-        Operation* op, asctile::LocalTensorType resultType, unsigned vecWidth, unsigned hwWidth)
+        Operation* op, asctile::LocalTensorType resultType, unsigned vecWidth, unsigned hwWidth,
+        ValueRange iterArgs = {})
     {
         ChunkContext context;
         for (int64_t dimension : resultType.getShape().drop_back()) {
@@ -85,15 +87,16 @@ public:
             rewriter.setInsertionPointToStart(loop.getBody());
             context.indices.push_back(loop.getInductionVar());
         }
-        auto chunkLoop = rewriter.create<affine::AffineForOp>(op->getLoc(), 0, resultType.getShape().back(), vecWidth);
-        context.indices.push_back(chunkLoop.getInductionVar());
-        rewriter.setInsertionPointToStart(chunkLoop.getBody());
+        context.chunkLoop =
+            rewriter.create<affine::AffineForOp>(op->getLoc(), 0, resultType.getShape().back(), vecWidth, iterArgs);
+        context.indices.push_back(context.chunkLoop.getInductionVar());
+        rewriter.setInsertionPointToStart(context.chunkLoop.getBody());
         int64_t chunkSize = resultType.getShape().back();
         if (chunkSize % hwWidth != 0) {
             AffineExpr remainingExpr = chunkSize - rewriter.getAffineDimExpr(0);
             Value remaining = affine::makeComposedAffineApply(
                 rewriter, op->getLoc(), AffineMap::get(1, 0, remainingExpr, op->getContext()),
-                ArrayRef<OpFoldResult>{chunkLoop.getInductionVar()});
+                ArrayRef<OpFoldResult>{context.chunkLoop.getInductionVar()});
             context.mask = rewriter.create<vector::CreateMaskOp>(
                 op->getLoc(), VectorType::get({vecWidth}, rewriter.getI1Type()), ArrayRef<OpFoldResult>{remaining});
         }
@@ -128,6 +131,16 @@ public:
     }
 };
 
+unsigned getChunkWidth(asctile::LocalTensorType type, unsigned hwWidth)
+{
+    unsigned width = std::min(hwWidth, static_cast<unsigned>(type.getShape().back()));
+    // There is no 64-bit first-element store distribution, so keep single-element i64 chains on a masked two-lane
+    // store.
+    if (type.getElementType().isInteger(64) && width == 1 && hwWidth > 1)
+        return 2;
+    return width;
+}
+
 struct ConvertElementwise : public ConversionPattern {
     ConvertElementwise(TypeConverter& typeConverter, MLIRContext* context, const VFInfo& vfInfo)
         : ConversionPattern(typeConverter, Pattern::MatchAnyOpTypeTag(), PatternBenefit(1), context), vfInfo(vfInfo)
@@ -135,7 +148,7 @@ struct ConvertElementwise : public ConversionPattern {
 
     LogicalResult matchAndRewrite(Operation* op, ArrayRef<Value>, ConversionPatternRewriter& rewriter) const override
     {
-        if (isa<asctile::BroadcastOp, asctile::ReduceOp, asctile::ReduceAs1dOp>(op))
+        if (isa<asctile::BroadcastOp, asctile::ReduceOp, asctile::ReduceAs1dOp, asctile::ArangeOp>(op))
             return failure();
         if (!ascvf2::isVectorizableGroupOperation(op))
             return failure();
@@ -147,7 +160,7 @@ struct ConvertElementwise : public ConversionPattern {
         auto hwWidth = vfInfo.getVectorWidth(resultType.getElementType());
         if (failed(hwWidth) || *hwWidth == 0)
             return op->emitError("cannot derive a non-zero vector width for the operation element type");
-        auto vecWidth = std::min(*hwWidth, static_cast<unsigned>(resultType.getShape().back()));
+        auto vecWidth = getChunkWidth(resultType, *hwWidth);
         auto vectorType = VectorType::get({vecWidth}, resultType.getElementType());
         Value dstBuf = adaptor.createDestination(op, resultType);
         SmallVector<Value, 4> operandValues;
@@ -173,6 +186,84 @@ struct ConvertElementwise : public ConversionPattern {
         }
         Operation* maskedOp = adaptor.createMaskedOp(op, vectorOperands, vectorType, context.mask);
         adaptor.createWrite(op, maskedOp->getResult(0), dstBuf, context);
+        adaptor->setInsertionPoint(op);
+        Value result = adaptor.createTensor(op, dstBuf, resultType);
+        rewriter.replaceOp(op, result);
+        return success();
+    }
+
+private:
+    const VFInfo& vfInfo;
+};
+
+bool isUnitStep(Value value)
+{
+    auto constant = value.getDefiningOp<arith::ConstantOp>();
+    if (!constant)
+        return false;
+    if (auto attr = dyn_cast<IntegerAttr>(constant.getValue()))
+        return attr.getValue().isOne();
+    if (auto attr = dyn_cast<FloatAttr>(constant.getValue()))
+        return attr.getValue().isExactlyValue(1.0);
+    return false;
+}
+
+struct ConvertArange : public OpConversionPattern<asctile::ArangeOp> {
+    using OpConversionPattern<asctile::ArangeOp>::OpAdaptor;
+
+    ConvertArange(TypeConverter& typeConverter, MLIRContext* context, const VFInfo& vfInfo)
+        : OpConversionPattern<asctile::ArangeOp>(typeConverter, context), vfInfo(vfInfo)
+    {}
+
+    LogicalResult matchAndRewrite(asctile::ArangeOp op, OpAdaptor, ConversionPatternRewriter& rewriter) const override
+    {
+        if (!ascvf2::isVectorizableGroupOperation(op))
+            return failure();
+        RewriterAdaptor adaptor(rewriter);
+        adaptor->setInsertionPoint(op);
+        auto resultType = op.getType();
+        Type elementType = resultType.getElementType();
+        auto hwWidth = vfInfo.getVectorWidth(elementType);
+        if (failed(hwWidth) || *hwWidth == 0)
+            return op->emitError("cannot derive a non-zero vector width for the arange element type");
+        unsigned vecWidth = getChunkWidth(resultType, *hwWidth);
+        auto vectorType = VectorType::get({vecWidth}, elementType);
+        Value dstBuf = adaptor.createDestination(op, resultType);
+        Value start = rewriter.getRemappedValue(op.getStart());
+        Value step = rewriter.getRemappedValue(op.getStep());
+        Location loc = op.getLoc();
+        bool unitStep = isUnitStep(op.getStep());
+
+        // Keep the chunk base and lane indices separate so floating-point rounding is never accumulated across chunks.
+        TypedAttr zeroAttr = rewriter.getZeroAttr(elementType);
+        Value zero = rewriter.create<arith::ConstantOp>(loc, zeroAttr);
+        Value laneIota = rewriter.create<ascvf2::ArangeOp>(loc, vectorType, zero);
+        Value initial = rewriter.create<arith::ConstantOp>(loc, SplatElementsAttr::get(vectorType, zeroAttr));
+        TypedAttr widthAttr;
+        if (isa<FloatType>(elementType))
+            widthAttr = rewriter.getFloatAttr(elementType, vecWidth);
+        else
+            widthAttr = rewriter.getIntegerAttr(elementType, vecWidth);
+        Value width = rewriter.create<arith::ConstantOp>(loc, widthAttr);
+
+        ChunkContext context = adaptor.createChunkContext(op, resultType, vecWidth, *hwWidth, ValueRange{initial});
+        Value currentBase = context.chunkLoop.getRegionIterArgs().front();
+        Value currentIota;
+        if (isa<FloatType>(elementType))
+            currentIota = rewriter.create<arith::AddFOp>(loc, currentBase, laneIota);
+        else
+            currentIota = rewriter.create<arith::AddIOp>(loc, currentBase, laneIota);
+        Value current;
+        if (unitStep) {
+            current = rewriter.create<ascvf2::AddSOp>(loc, vectorType, currentIota, start);
+        } else {
+            Value scaled = rewriter.create<ascvf2::MulSOp>(loc, vectorType, currentIota, step);
+            current = rewriter.create<ascvf2::AddSOp>(loc, vectorType, scaled, start);
+        }
+        adaptor.createWrite(op, current, dstBuf, context);
+        Value nextBase = rewriter.create<ascvf2::AddSOp>(loc, vectorType, currentBase, width);
+        rewriter.create<affine::AffineYieldOp>(loc, ValueRange{nextBase});
+
         adaptor->setInsertionPoint(op);
         Value result = adaptor.createTensor(op, dstBuf, resultType);
         rewriter.replaceOp(op, result);
@@ -446,10 +537,13 @@ struct VectorizePass : public ascvf2::impl::VectorizeBase<VectorizePass> {
             ascvf2::AscVF2Dialect>();
         target.addLegalDialect<func::FuncDialect>();
         target.addLegalOp<UnrealizedConversionCastOp>();
+        target.addDynamicallyLegalOp<asctile::ArangeOp>(
+            [](asctile::ArangeOp op) { return !ascvf2::isVectorizableGroupOperation(op); });
         target.addDynamicallyLegalDialect<arith::ArithDialect, math::MathDialect>(
             [](Operation* op) { return !ascvf2::isVectorizableGroupOperation(op); });
         RewritePatternSet patterns(context);
         patterns.add<ConvertBroadcast>(typeConverter, context, vfInfo);
+        patterns.add<ConvertArange>(typeConverter, context, vfInfo);
         patterns.add<ConvertElementwise>(typeConverter, context, vfInfo);
         patterns.add<ConvertReduction<asctile::ReduceOp>, ConvertReduction<asctile::ReduceAs1dOp>>(
             typeConverter, context, vfInfo);

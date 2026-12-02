@@ -95,9 +95,10 @@ bool isSupportedElementwiseOperation(Operation* op)
             arith::AddFOp, arith::AddIOp, arith::SubFOp, arith::SubIOp, arith::MulFOp, arith::MulIOp, arith::DivFOp,
             arith::DivSIOp, arith::MaximumFOp, arith::MinimumFOp, arith::MaxNumFOp, arith::MinNumFOp, arith::MaxSIOp,
             arith::MinSIOp, arith::AndIOp, arith::OrIOp, arith::NegFOp, math::AbsFOp, math::AbsIOp, math::ExpOp,
-            math::LogOp, math::SqrtOp, asctile::AddSOp, asctile::SubSOp, asctile::MulSOp, asctile::DivSOp,
-            asctile::MinSOp, asctile::MaxSOp, asctile::ShLSOp, asctile::ShRSOp, asctile::LeakyReluOp, asctile::ReluOp,
-            asctile::BitwiseNotOp, asctile::FusedAbsSubOp, asctile::FusedExpSubOp>([](auto) { return true; })
+            math::LogOp, math::SqrtOp, asctile::ArangeOp, asctile::AddSOp, asctile::SubSOp, asctile::MulSOp,
+            asctile::DivSOp, asctile::MinSOp, asctile::MaxSOp, asctile::ShLSOp, asctile::ShRSOp, asctile::LeakyReluOp,
+            asctile::ReluOp, asctile::BitwiseNotOp, asctile::FusedAbsSubOp, asctile::FusedExpSubOp>(
+            [](auto) { return true; })
         .Default([](auto) { return false; });
 }
 
