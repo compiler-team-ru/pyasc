@@ -41,6 +41,10 @@ namespace {
 
 enum : unsigned { AnyPatterns = 1, ReductionPatterns = 10 };
 
+// The unaligned load API supports element sizes of up to 4 bytes and the unaligned store API up to 8 bytes.
+constexpr unsigned unalignedLoadMaxBytes = 4;
+constexpr unsigned unalignedStoreMaxBytes = 8;
+
 inline Operation* getMaskedOperation(vector::MaskOp maskOp)
 {
     Block* block = maskOp.getMaskBlock();
@@ -512,7 +516,8 @@ struct ConvertTransferRead : public OpConversionPattern<vector::TransferReadOp> 
         if (!contiguous && !broadcast)
             return failure();
         std::optional<ascendc::LoadDist> loadDist;
-        if (broadcast) {
+        bool broadcastLoad = broadcast || op.getVectorType().getNumElements() == 1;
+        if (broadcastLoad) {
             FailureOr<unsigned> elementSize = ascvf2::getElementSizeInBytes(op.getVectorType().getElementType());
             if (failed(elementSize))
                 return failure();
@@ -532,6 +537,17 @@ struct ConvertTransferRead : public OpConversionPattern<vector::TransferReadOp> 
         } else {
             loadDist = ascendc::LoadDist::DIST_NORM;
         }
+        // A contiguous read marked ascvf2.unalign has no provably 32-byte aligned address and uses the unaligned
+        // register API.
+        bool unaligned = contiguous && !broadcastLoad && op->hasAttr(ascvf2::unalignAttr);
+        if (unaligned) {
+            FailureOr<unsigned> elementSize = ascvf2::getElementSizeInBytes(op.getVectorType().getElementType());
+            if (failed(elementSize) || *elementSize > unalignedLoadMaxBytes)
+                return failure();
+            FailureOr<unsigned> vectorWidth = ascvf2::getVFVectorWidth(op, op.getVectorType().getElementType());
+            if (failed(vectorWidth) || op.getVectorType().getDimSize(0) > *vectorWidth)
+                return failure();
+        }
 
         Value destination = createRegTensor(rewriter, op.getLoc(), op.getVectorType().getElementType());
         Value remappedSource = rewriter.getRemappedValue(op.getSource());
@@ -542,7 +558,14 @@ struct ConvertTransferRead : public OpConversionPattern<vector::TransferReadOp> 
             rewriter, op.getLoc(), cast<MemRefType>(sourceMemref.getType()), op.getIndices(), isFlatSource);
         Value sourceAddress = rewriter.create<emitasc::PtrOffsetOp>(
             op.getLoc(), sourceMemref.getType(), sourceMemref, IntegerAttr{}, sourceOffset);
-        rewriter.create<ascendc::DataCopyLoadOp>(op.getLoc(), destination, sourceAddress, *loadDist);
+        if (unaligned) {
+            Value unalignRegister = rewriter.create<ascendc::UnalignRegOp>(
+                op.getLoc(), ascendc::UnalignRegType::get(rewriter.getContext()));
+            rewriter.create<ascendc::LoadUnAlignPreOp>(op.getLoc(), unalignRegister, sourceAddress);
+            rewriter.create<ascendc::LoadUnAlignOp>(op.getLoc(), destination, unalignRegister, sourceAddress);
+        } else {
+            rewriter.create<ascendc::DataCopyLoadOp>(op.getLoc(), destination, sourceAddress, *loadDist);
+        }
         rewriter.replaceOp(op, destination);
         return success();
     }
@@ -577,25 +600,59 @@ struct ConvertTransferWrite : public OpConversionPattern<vector::TransferWriteOp
                     return failure();
             }
         }
+        // A store of a whole register marked ascvf2.unalign has no provably 32-byte aligned address and uses the
+        // unaligned register API; masked stores keep the aligned API because it is the only one that applies a mask.
+        bool unaligned = op.getVectorType().getDimSize(0) > 1 && !op.getMask() && op->hasAttr(ascvf2::unalignAttr);
+        if (unaligned) {
+            FailureOr<unsigned> elementSize = ascvf2::getElementSizeInBytes(op.getVectorType().getElementType());
+            if (failed(elementSize) || *elementSize > unalignedStoreMaxBytes)
+                return failure();
+            FailureOr<unsigned> vectorWidth = ascvf2::getVFVectorWidth(op, op.getVectorType().getElementType());
+            if (failed(vectorWidth) || op.getVectorType().getDimSize(0) > *vectorWidth)
+                return failure();
+        }
         Value vector = rewriter.getRemappedValue(op.getVector());
         Value remappedSource = rewriter.getRemappedValue(op.getSource());
         Value flatSource = getFlatSource(remappedSource);
         bool isFlatSource = static_cast<bool>(flatSource);
         Value sourceMemref = flatSource ? rewriter.getRemappedValue(flatSource) : remappedSource;
         Value mask;
-        if (op.getMask())
+        if (op.getMask()) {
             mask = rewriter.getRemappedValue(op.getMask());
-        else {
+            if (!isa<ascendc::MaskRegType>(mask.getType()))
+                return failure();
+        }
+        if (!isa<ascendc::RegTensorType>(vector.getType()))
+            return failure();
+
+        Value destinationOffset = createTransferOffset(
+            rewriter, op.getLoc(), cast<MemRefType>(sourceMemref.getType()), op.getIndices(), isFlatSource);
+        if (unaligned) {
+            Value destination = rewriter.create<emitasc::PtrOffsetOp>(
+                op.getLoc(), sourceMemref.getType(), sourceMemref, IntegerAttr{}, destinationOffset);
+            Value unalignRegister = rewriter.create<ascendc::UnalignRegOp>(
+                op.getLoc(), ascendc::UnalignRegType::get(rewriter.getContext()));
+            rewriter.create<ascendc::StoreUnAlignOp>(op.getLoc(), destination, vector, unalignRegister);
+            // The unaligned store keeps the bytes that cross the block boundary in the unaligned register, and the
+            // post operation flushes them past the stored vector.
+            Value tailOffset = rewriter.create<arith::AddIOp>(
+                op.getLoc(), destinationOffset,
+                rewriter.create<arith::ConstantIndexOp>(op.getLoc(), op.getVectorType().getDimSize(0)));
+            Value tailAddress = rewriter.create<emitasc::PtrOffsetOp>(
+                op.getLoc(), sourceMemref.getType(), sourceMemref, IntegerAttr{}, tailOffset);
+            rewriter.create<ascendc::StoreUnAlignPostOp>(
+                op.getLoc(), tailAddress, unalignRegister, rewriter.create<arith::ConstantIndexOp>(op.getLoc(), 0));
+            rewriter.eraseOp(op);
+            return success();
+        }
+        if (!mask) {
             FailureOr<Value> fullMask = createFullMask(rewriter, op.getOperation(), op.getVectorType());
             if (failed(fullMask))
                 return failure();
             mask = *fullMask;
         }
-        if (!isa<ascendc::RegTensorType>(vector.getType()) || !isa<ascendc::MaskRegType>(mask.getType()))
+        if (!isa<ascendc::MaskRegType>(mask.getType()))
             return failure();
-
-        Value destinationOffset = createTransferOffset(
-            rewriter, op.getLoc(), cast<MemRefType>(sourceMemref.getType()), op.getIndices(), isFlatSource);
         Value destination = rewriter.create<emitasc::PtrOffsetOp>(
             op.getLoc(), sourceMemref.getType(), sourceMemref, IntegerAttr{}, destinationOffset);
         rewriter.create<ascendc::DataCopyStoreOp>(op.getLoc(), destination, vector, mask, dist);

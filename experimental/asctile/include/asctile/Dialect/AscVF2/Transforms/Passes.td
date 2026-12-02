@@ -148,6 +148,19 @@ def LowerToReg2 : Pass<"ascvf2-lower-to-reg", "func::FuncOp"> {
   ];
 }
 
+def MarkTransferAlignment : Pass<"ascvf2-mark-transfer-alignment", "func::FuncOp"> {
+  let summary = "Marks vector transfers with unproven 32-byte address alignment";
+  let description = [{
+    Sets the ascvf2.unalignment unit attribute on vector.transfer_read and vector.transfer_write operations whose
+    accessed address cannot be proven to be a multiple of 32 bytes. The address alignment is the greatest common divisor
+    of the base pointer alignment and the divisibility of the index-derived byte offset. Base pointers take the
+    allocation or global alignment attribute, fall back to the ABI alignment of the element type, or use the 32-byte
+    block alignment of the AscendC UB allocator for UB buffers. Offset divisibility is tracked through constants,
+    arithmetic operations, and loop induction variables with constant bounds. The pass runs in AscVF2 vector functions.
+  }];
+  let constructor = "mlir::ascvf2::createMarkTransferAlignmentPass()";
+}
+
 def MergeIntoTransfer : Pass<"ascvf2-merge-into-transfer", "func::FuncOp"> {
   let summary = "Merge scalar transfer reads into broadcast transfers";
   let description = [{

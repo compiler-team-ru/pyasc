@@ -136,22 +136,32 @@ func.func @lower_barrier() attributes {ascvf2.vector_func} {
   return
 }
 
-// CHECK-LABEL: func.func @lower_contiguous_transfers(%arg0: memref<4xi32, 26>, %arg1: memref<4xi32, 26>, %arg2: memref<4xi32, 26>, %arg3: index) attributes {ascvf2.vector_func}
-// CHECK: ascvf2.simple_mask_reg i32 dynamic %arg3 : !ascendc.mask_reg
-// CHECK: emitasc.ptr_offset
-// CHECK: ascendc.data_copy_vld_reg {{.*}} : !ascendc.reg_tensor<i32>, memref<4xi32, 26>
-// CHECK: emitasc.ptr_offset
-// CHECK: ascendc.data_copy_vld_reg {{.*}} : !ascendc.reg_tensor<i32>, memref<4xi32, 26>
-// CHECK: ascendc.add_reg {{.*}} : !ascendc.reg_tensor<i32>, !ascendc.reg_tensor<i32>, !ascendc.reg_tensor<i32>, !ascendc.mask_reg
-// CHECK: emitasc.ptr_offset
-// CHECK: ascendc.data_copy_vst_reg {{.*}} {dist = 16 : i32} : memref<4xi32, 26>, !ascendc.reg_tensor<i32>, !ascendc.mask_reg
+// CHECK-LABEL: func.func @lower_contiguous_transfers(%arg0: memref<4xi32, 26>, %arg1: memref<4xi32, 26>, %arg2: memref<4xi32, 26>, %arg3: index) attributes {ascvf2.vector_func} {
+// CHECK-NEXT: %c0_i32 = arith.constant 0 : i32
+// CHECK-NEXT: %0 = ascvf2.simple_mask_reg i32 dynamic %arg3 : !ascendc.mask_reg
+// CHECK-NEXT: %1 = ascendc.reg_tensor : <i32>
+// CHECK-NEXT: %2 = emitasc.ptr_offset %arg0[%arg3] : memref<4xi32, 26>, memref<4xi32, 26>
+// CHECK-NEXT: %3 = ascendc.unalign_reg : !ascendc.unalign_reg
+// CHECK-NEXT: ascendc.vld_unalign_pre_reg %3, %2 : !ascendc.unalign_reg, memref<4xi32, 26>
+// CHECK-NEXT: ascendc.vld_unalign_reg %1, %3, %2 : !ascendc.reg_tensor<i32>, !ascendc.unalign_reg, memref<4xi32, 26>
+// CHECK-NEXT: %4 = ascendc.reg_tensor : <i32>
+// CHECK-NEXT: %5 = emitasc.ptr_offset %arg1[%arg3] : memref<4xi32, 26>, memref<4xi32, 26>
+// CHECK-NEXT: %6 = ascendc.unalign_reg : !ascendc.unalign_reg
+// CHECK-NEXT: ascendc.vld_unalign_pre_reg %6, %5 : !ascendc.unalign_reg, memref<4xi32, 26>
+// CHECK-NEXT: ascendc.vld_unalign_reg %4, %6, %5 : !ascendc.reg_tensor<i32>, !ascendc.unalign_reg, memref<4xi32, 26>
+// CHECK-NEXT: %7 = ascendc.reg_tensor : <i32>
+// CHECK-NEXT: ascendc.add_reg %7, %1, %4, %0 : !ascendc.reg_tensor<i32>, !ascendc.reg_tensor<i32>, !ascendc.reg_tensor<i32>, !ascendc.mask_reg
+// CHECK-NEXT: %8 = emitasc.ptr_offset %arg2[%arg3] : memref<4xi32, 26>, memref<4xi32, 26>
+// CHECK-NEXT: ascendc.data_copy_vst_reg %8, %7, %0 {dist = 16 : i32} : memref<4xi32, 26>, !ascendc.reg_tensor<i32>, !ascendc.mask_reg
+// CHECK-NEXT: return
+// CHECK-NEXT: }
 // CHECK-NOT: vector.transfer_read
 // CHECK-NOT: vector.transfer_write
 func.func @lower_contiguous_transfers(%arg0: memref<4xi32, 26>, %arg1: memref<4xi32, 26>, %arg2: memref<4xi32, 26>, %arg3: index) attributes {ascvf2.vector_func} {
   %pad = arith.constant 0 : i32
   %mask = vector.create_mask %arg3 : vector<4xi1>
-  %lhs = vector.transfer_read %arg0[%arg3], %pad, %mask {in_bounds = [true]} : memref<4xi32, 26>, vector<4xi32>
-  %rhs = vector.transfer_read %arg1[%arg3], %pad, %mask {in_bounds = [true]} : memref<4xi32, 26>, vector<4xi32>
+  %lhs = vector.transfer_read %arg0[%arg3], %pad, %mask {ascvf2.unalign, in_bounds = [true]} : memref<4xi32, 26>, vector<4xi32>
+  %rhs = vector.transfer_read %arg1[%arg3], %pad, %mask {ascvf2.unalign, in_bounds = [true]} : memref<4xi32, 26>, vector<4xi32>
   %result = vector.mask %mask { arith.addi %lhs, %rhs : vector<4xi32> } : vector<4xi1> -> vector<4xi32>
   vector.transfer_write %result, %arg2[%arg3], %mask {in_bounds = [true]} : vector<4xi32>, memref<4xi32, 26>
   return
@@ -167,17 +177,36 @@ func.func @lower_broadcast_transfer_read(%arg0: memref<1xf32, 26>, %arg1: index)
   return %result : vector<32xf32>
 }
 
-// CHECK-LABEL: func.func @lower_vector_broadcast(%arg0: vector<1xf32>, %arg1: memref<32xf32, 26>, %arg2: index) attributes {ascvf2.vector_func}
-// CHECK: ascvf2.simple_mask_reg f32 static 32 : !ascendc.mask_reg
-// CHECK: ascendc.duplicate_reg {{.*}} : !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
-// CHECK: ascvf2.simple_mask_reg f32 static 32 : !ascendc.mask_reg
-// CHECK: emitasc.ptr_offset
-// CHECK: ascendc.data_copy_vst_reg {{.*}} {dist = 16 : i32} : memref<32xf32, 26>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
+// CHECK-LABEL: func.func @lower_vector_broadcast(%arg0: vector<1xf32>, %arg1: memref<32xf32, 26>, %arg2: index) attributes {ascvf2.vector_func} {
+// CHECK-NEXT: %0 = builtin.unrealized_conversion_cast %arg0 : vector<1xf32> to !ascendc.reg_tensor<f32>
+// CHECK-NEXT: %1 = ascendc.reg_tensor : <f32>
+// CHECK-NEXT: %2 = ascvf2.simple_mask_reg f32 static 32 : !ascendc.mask_reg
+// CHECK-NEXT: ascendc.duplicate_reg %1, %0, %2 : !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
+// CHECK-NEXT: %3 = emitasc.ptr_offset %arg1[%arg2] : memref<32xf32, 26>, memref<32xf32, 26>
+// CHECK-NEXT: %4 = ascendc.unalign_reg : !ascendc.unalign_reg
+// CHECK-NEXT: ascendc.vst_unalign_reg %3, %1, %4 : memref<32xf32, 26>, !ascendc.reg_tensor<f32>, !ascendc.unalign_reg
+// CHECK-NEXT: %c32 = arith.constant 32 : index
+// CHECK-NEXT: %5 = arith.addi %arg2, %c32 : index
+// CHECK-NEXT: %6 = emitasc.ptr_offset %arg1[%5] : memref<32xf32, 26>, memref<32xf32, 26>
+// CHECK-NEXT: %c0 = arith.constant 0 : index
+// CHECK-NEXT: ascendc.vst_unalign_post_reg %6, %4, %c0 : memref<32xf32, 26>, !ascendc.unalign_reg, index
+// CHECK-NEXT: return
+// CHECK-NEXT: }
 // CHECK-NOT: vector.broadcast
 func.func @lower_vector_broadcast(%arg0: vector<1xf32>, %arg1: memref<32xf32, 26>, %arg2: index) attributes {ascvf2.vector_func} {
   %result = vector.broadcast %arg0 : vector<1xf32> to vector<32xf32>
-  vector.transfer_write %result, %arg1[%arg2] {in_bounds = [true]} : vector<32xf32>, memref<32xf32, 26>
+  vector.transfer_write %result, %arg1[%arg2] {ascvf2.unalign, in_bounds = [true]} : vector<32xf32>, memref<32xf32, 26>
   return
+}
+
+// CHECK-LABEL: func.func @lower_single_element_transfer_read(%arg0: memref<1xf32, 26>, %arg1: index) -> vector<1xf32> attributes {ascvf2.vector_func} {
+// CHECK: %1 = emitasc.ptr_offset %arg0[%arg1] : memref<1xf32, 26>, memref<1xf32, 26>
+// CHECK: ascendc.data_copy_vld_reg %0, %1 {dist = 3 : i32} : !ascendc.reg_tensor<f32>, memref<1xf32, 26>
+// CHECK-NOT: vld_unalign
+func.func @lower_single_element_transfer_read(%arg0: memref<1xf32, 26>, %arg1: index) -> vector<1xf32> attributes {ascvf2.vector_func} {
+  %pad = arith.constant 0.0 : f32
+  %result = vector.transfer_read %arg0[%arg1], %pad {in_bounds = [true]} : memref<1xf32, 26>, vector<1xf32>
+  return %result : vector<1xf32>
 }
 
 // CHECK-LABEL: func.func @lower_first_element_store_b8(%arg0: vector<1xi8>, %arg1: memref<1xi8, 26>, %arg2: index) attributes {ascvf2.vector_func}
@@ -238,4 +267,71 @@ func.func @convert_for_edge(%arg0: index, %arg1: index, %arg2: index) -> vector<
     scf.yield %result : vector<4xf32>
   }
   return %loop : vector<4xf32>
+}
+
+// CHECK-LABEL: func.func @lower_aligned_transfer_read(%arg0: memref<64xf32, 26>) -> vector<64xf32> attributes {ascvf2.vector_func} {
+// CHECK: %0 = ascendc.reg_tensor : <f32>
+// CHECK: %1 = emitasc.ptr_offset %arg0[%c0] : memref<64xf32, 26>, memref<64xf32, 26>
+// CHECK: ascendc.data_copy_vld_reg %0, %1 {dist = 0 : i32} : !ascendc.reg_tensor<f32>, memref<64xf32, 26>
+// CHECK-NOT: vld_unalign
+func.func @lower_aligned_transfer_read(%arg0: memref<64xf32, 26>) -> vector<64xf32> attributes {ascvf2.vector_func} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.000000e+00 : f32
+  %result = vector.transfer_read %arg0[%c0], %pad {in_bounds = [true]} : memref<64xf32, 26>, vector<64xf32>
+  return %result : vector<64xf32>
+}
+
+// CHECK-LABEL: func.func @lower_aligned_transfer_write(%arg0: vector<64xf32>, %arg1: memref<64xf32, 26>) attributes {ascvf2.vector_func} {
+// CHECK: %0 = builtin.unrealized_conversion_cast %arg0 : vector<64xf32> to !ascendc.reg_tensor<f32>
+// CHECK: %c0 = arith.constant 0 : index
+// CHECK: %1 = ascvf2.simple_mask_reg f32 static 64 : !ascendc.mask_reg
+// CHECK: %2 = emitasc.ptr_offset %arg1[%c0] : memref<64xf32, 26>, memref<64xf32, 26>
+// CHECK: ascendc.data_copy_vst_reg %2, %0, %1 {dist = 16 : i32} : memref<64xf32, 26>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
+// CHECK-NOT: vst_unalign
+func.func @lower_aligned_transfer_write(%arg0: vector<64xf32>, %arg1: memref<64xf32, 26>) attributes {ascvf2.vector_func} {
+  %c0 = arith.constant 0 : index
+  vector.transfer_write %arg0, %arg1[%c0] {in_bounds = [true]} : vector<64xf32>, memref<64xf32, 26>
+  return
+}
+
+// CHECK-LABEL: func.func @lower_unaligned_transfers(%arg0: memref<128xf32, 26>, %arg1: memref<128xf32, 26>) attributes {ascvf2.vector_func} {
+// CHECK-NEXT: %c1 = arith.constant 1 : index
+// CHECK-NEXT: %cst = arith.constant 0.000000e+00 : f32
+// CHECK-NEXT: %0 = ascendc.reg_tensor : <f32>
+// CHECK-NEXT: %1 = emitasc.ptr_offset %arg0[%c1] : memref<128xf32, 26>, memref<128xf32, 26>
+// CHECK-NEXT: %2 = ascendc.unalign_reg : !ascendc.unalign_reg
+// CHECK-NEXT: ascendc.vld_unalign_pre_reg %2, %1 : !ascendc.unalign_reg, memref<128xf32, 26>
+// CHECK-NEXT: ascendc.vld_unalign_reg %0, %2, %1 : !ascendc.reg_tensor<f32>, !ascendc.unalign_reg, memref<128xf32, 26>
+// CHECK-NEXT: %3 = emitasc.ptr_offset %arg1[%c1] : memref<128xf32, 26>, memref<128xf32, 26>
+// CHECK-NEXT: %4 = ascendc.unalign_reg : !ascendc.unalign_reg
+// CHECK-NEXT: ascendc.vst_unalign_reg %3, %0, %4 : memref<128xf32, 26>, !ascendc.reg_tensor<f32>, !ascendc.unalign_reg
+// CHECK-NEXT: %c64 = arith.constant 64 : index
+// CHECK-NEXT: %5 = arith.addi %c1, %c64 : index
+// CHECK-NEXT: %6 = emitasc.ptr_offset %arg1[%5] : memref<128xf32, 26>, memref<128xf32, 26>
+// CHECK-NEXT: %c0 = arith.constant 0 : index
+// CHECK-NEXT: ascendc.vst_unalign_post_reg %6, %4, %c0 : memref<128xf32, 26>, !ascendc.unalign_reg, index
+// CHECK-NEXT: return
+// CHECK-NEXT: }
+func.func @lower_unaligned_transfers(%arg0: memref<128xf32, 26>, %arg1: memref<128xf32, 26>) attributes {ascvf2.vector_func} {
+  %c1 = arith.constant 1 : index
+  %pad = arith.constant 0.000000e+00 : f32
+  %read = vector.transfer_read %arg0[%c1], %pad {ascvf2.unalign, in_bounds = [true]} : memref<128xf32, 26>, vector<64xf32>
+  vector.transfer_write %read, %arg1[%c1] {ascvf2.unalign, in_bounds = [true]} : vector<64xf32>, memref<128xf32, 26>
+  return
+}
+
+// CHECK-LABEL: func.func @lower_masked_unaligned_write(%arg0: vector<64xf32>, %arg1: memref<128xf32, 26>, %arg2: index) attributes {ascvf2.vector_func} {
+// CHECK-NEXT: %0 = builtin.unrealized_conversion_cast %arg0 : vector<64xf32> to !ascendc.reg_tensor<f32>
+// CHECK-NEXT: %c1 = arith.constant 1 : index
+// CHECK-NEXT: %1 = ascvf2.simple_mask_reg f32 dynamic %arg2 : !ascendc.mask_reg
+// CHECK-NEXT: %2 = emitasc.ptr_offset %arg1[%c1] : memref<128xf32, 26>, memref<128xf32, 26>
+// CHECK-NEXT: ascendc.data_copy_vst_reg %2, %0, %1 {dist = 16 : i32} : memref<128xf32, 26>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
+// CHECK-NEXT: return
+// CHECK-NEXT: }
+// CHECK-NOT: vst_unalign
+func.func @lower_masked_unaligned_write(%arg0: vector<64xf32>, %arg1: memref<128xf32, 26>, %arg2: index) attributes {ascvf2.vector_func} {
+  %c1 = arith.constant 1 : index
+  %mask = vector.create_mask %arg2 : vector<64xi1>
+  vector.transfer_write %arg0, %arg1[%c1], %mask {ascvf2.unalign, in_bounds = [true]} : vector<64xf32>, memref<128xf32, 26>
+  return
 }

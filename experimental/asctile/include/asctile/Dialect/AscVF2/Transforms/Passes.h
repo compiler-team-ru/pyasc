@@ -31,6 +31,7 @@ std::unique_ptr<Pass> createHoistTransferReadPass();
 std::unique_ptr<Pass> createInsertVFSyncPass();
 std::unique_ptr<Pass> createLegalizeVFGroupPass();
 std::unique_ptr<Pass> createLowerToRegPass();
+std::unique_ptr<Pass> createMarkTransferAlignmentPass();
 std::unique_ptr<Pass> createMergeIntoTransferPass();
 std::unique_ptr<Pass> createOutlineVFGroupPass();
 std::unique_ptr<Pass> createPromoteMemToRegPass();

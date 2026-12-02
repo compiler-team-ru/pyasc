@@ -169,6 +169,7 @@ void defineAscVF2Passes(py::module& mod)
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_reuse_reg_tensor", createReuseRegTensorPass);
     DEFINE_ADD_PASS("add_shrink_vf_signature", createShrinkVFSignaturePass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_vectorize", createVectorizePass);
+    DEFINE_ADD_PASS_ON(func::FuncOp, "add_mark_transfer_alignment", createMarkTransferAlignmentPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_wrap_vec_scope", createWrapVecScopePass);
 }
 

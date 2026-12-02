@@ -172,6 +172,7 @@ class Compiler(CompilerBase):
             asctile.passes.affine.add_lower_affine(pm)
             passes.common.add_canonicalizer(pm)
             passes.common.add_cse(pm)
+            asctile.passes.ascvf2.add_mark_transfer_alignment(pm)
             asctile.passes.ascvf2.add_lower_to_reg(pm)
             asctile.passes.ascvf2.add_hoist_reg_tensor(pm)
             asctile.passes.ascvf2.add_bufferize_loop_result(pm)

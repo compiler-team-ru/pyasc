@@ -26,6 +26,7 @@ namespace mlir {
 namespace ascvf2 {
 
 inline constexpr llvm::StringRef vectorFuncAttr = "ascvf2.vector_func";
+inline constexpr llvm::StringRef unalignAttr = "ascvf2.unalign";
 
 enum class ReductionMode {
     FinalAxis,

@@ -28,6 +28,7 @@ add_mlir_dialect_library(AscVF2Transforms
   ReuseRegTensor.cpp
   WrapVecScope.cpp
   Vectorize.cpp
+  MarkTransferAlignment.cpp
 
   ADDITIONAL_HEADER_DIRS
   ${ASCIR_INCLUDE_DIR}/asctile/Dialect/AscVF2
