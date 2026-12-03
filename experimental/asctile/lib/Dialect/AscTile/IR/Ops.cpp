@@ -91,6 +91,22 @@ LogicalResult verifyDataAlignment(Operation* op, LocalTensorType type)
     return success();
 }
 
+bool isBroadcastableTo(LocalTensorType srcType, LocalTensorType dstType)
+{
+    int64_t srcRank = srcType.getRank();
+    int64_t dstRank = dstType.getRank();
+    if (srcRank > dstRank)
+        return false;
+    int64_t leadingOffset = dstRank - srcRank;
+    for (int64_t dimension = 0; dimension < srcRank; ++dimension) {
+        int64_t srcDimension = srcType.getDimSize(dimension);
+        int64_t dstDimension = dstType.getDimSize(leadingOffset + dimension);
+        if (srcDimension != 1 && srcDimension != dstDimension)
+            return false;
+    }
+    return true;
+}
+
 } // namespace
 
 //===----------------------------------------------------------------------===//
@@ -105,6 +121,13 @@ LogicalResult AccumulatorOp::canonicalize(AccumulatorOp op, PatternRewriter& rew
 //===----------------------------------------------------------------------===//
 // BroadcastOp
 //===----------------------------------------------------------------------===//
+
+LogicalResult BroadcastOp::verify()
+{
+    if (!isBroadcastableTo(getOperand().getType(), getType()))
+        return emitOpError("operand type is not broadcastable to result type");
+    return success();
+}
 
 OpFoldResult BroadcastOp::fold([[maybe_unused]] FoldAdaptor adaptor)
 {

@@ -8,6 +8,30 @@
 
 // RUN: asctile-opt -split-input-file -verify-diagnostics %s
 
+func.func @broadcast_source_rank_higher(%arg0: tensor<2x1xf32, #asctile.local<UB>>) -> tensor<2xf32, #asctile.local<UB>> {
+  // expected-error@below {{operand type is not broadcastable to result type}}
+  %0 = asctile.broadcast %arg0 : tensor<2x1xf32, #asctile.local<UB>> to tensor<2xf32, #asctile.local<UB>>
+  return %0 : tensor<2xf32, #asctile.local<UB>>
+}
+
+// -----
+
+func.func @broadcast_dimension_mismatch(%arg0: tensor<32xf32, #asctile.local<UB>>) -> tensor<32x128xf32, #asctile.local<UB>> {
+  // expected-error@below {{operand type is not broadcastable to result type}}
+  %0 = asctile.broadcast %arg0 : tensor<32xf32, #asctile.local<UB>> to tensor<32x128xf32, #asctile.local<UB>>
+  return %0 : tensor<32x128xf32, #asctile.local<UB>>
+}
+
+// -----
+
+func.func @broadcast_result_dimension_not_maximum(%arg0: tensor<32xf32, #asctile.local<UB>>) -> tensor<1xf32, #asctile.local<UB>> {
+  // expected-error@below {{operand type is not broadcastable to result type}}
+  %0 = asctile.broadcast %arg0 : tensor<32xf32, #asctile.local<UB>> to tensor<1xf32, #asctile.local<UB>>
+  return %0 : tensor<1xf32, #asctile.local<UB>>
+}
+
+// -----
+
 // expected-error@below {{global tensor must have at least one dimension}}
 func.func private @global_tensor_0d(tensor<f32, #asctile.global>)
 

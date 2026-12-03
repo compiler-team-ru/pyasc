@@ -310,6 +310,7 @@ def BroadcastOp : AscTile_Op<"broadcast", [Pure, AllElementTypesMatch<["operand"
   let results = (outs NumericLocalTensor:$result);
   let assemblyFormat = "$operand attr-dict `:` qualified(type($operand)) `to` qualified(type($result))";
   let hasFolder = 1;
+  let hasVerifier = 1;
 }
 
 def ReduceOp : AscTile_Op<"reduce", [Pure, AllElementTypesMatch<["operand", "result"]>]> {
