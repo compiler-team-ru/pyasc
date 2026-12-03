@@ -1,12 +1,10 @@
 # Copyright (c) 2026 Huawei Technologies Co., Ltd.
-# This program is free software, you can redistribute it and/or modify it under
-# the terms and conditions of the CANN Open Software License Agreement Version
-# 2.0 (the "License").  Please refer to the License for details. You may not use
-# this file except in compliance with the License.  THIS SOFTWARE IS PROVIDED ON
-# AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
-# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR
-# A PARTICULAR PURPOSE.  See LICENSE in the root of the software repository for
-# the full text of the License.
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+# CANN Open Software License Agreement Version 2.0 (the "License").
+# Please refer to the License for details. You may not use this file except in compliance with the License.
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+# See LICENSE in the root of the software repository for the full text of the License.
 
 # Reference implementation: https://gitcode.com/cann/ops-tilelang/blob/master/src/cann_ops_tilelang/moe/moe_topk_gate_kernel.py
 
@@ -539,79 +537,6 @@ def run_and_compare(profiler, runs, logits, num_topk, num_routed_experts, num_sh
             assert torch.all(topk_idx[masked] == -1), "masked idx should be -1"
             assert torch.all(topk_weights[masked] == 0), "masked weights should be 0"
             assert torch.all(unmapped_topk_idx[masked] == -1), "unmapped should be -1 for masked"
-
-
-@pytest.mark.parametrize("use_inline_vf", [
-    pytest.param(0, id="hl"),
-    pytest.param(1, id="vf"),
-])
-@pytest.mark.parametrize(
-    "test_name, num_tokens, num_routed_experts, num_topk, "
-    "num_shared_experts, scoring_func, with_bias, with_image_bias, "
-    "with_mask, use_shared_as_routed, with_physical_map, "
-    "with_fix_routing, with_force_random", [
-        ("basic_sigmoid_bias", 128, 8, 2, 1, "sigmoid", True, False, False, False, False, False, False),
-        ("basic_softmax_bias", 128, 8, 2, 1, "softmax", True, False, False, False, False, False, False),
-        ("basic_identity_bias", 128, 8, 2, 1, "identity", True, False, False, False, False, False, False),
-        ("basic_sqrtsoftplus_bias", 128, 8, 2, 1, "sqrtsoftplus", True, False, False, False, False, False, False),
-        ("basic_sigmoid_nobias", 64, 8, 2, 1, "sigmoid", False, False, False, False, False, False, False),
-        ("basic_softmax_nobias", 64, 8, 2, 1, "softmax", False, False, False, False, False, False, False),
-        ("basic_identity_nobias", 64, 8, 2, 1, "identity", False, False, False, False, False, False, False),
-        ("basic_sqrtsoftplus_nobias", 64, 8, 2, 1, "sqrtsoftplus", False, False, False, False, False, False, False),
-        ("mask_sigmoid", 128, 8, 2, 1, "sigmoid", True, False, True, False, False, False, False),
-        ("mask_identity", 128, 8, 2, 1, "identity", True, False, True, False, False, False, False),
-        ("mask_softmax_nobias", 64, 8, 2, 1, "softmax", False, False, True, False, False, False, False),
-        ("shared_sigmoid", 128, 8, 2, 1, "sigmoid", True, False, False, True, False, False, False),
-        ("shared_identity", 128, 8, 2, 1, "identity", True, False, False, True, False, False, False),
-        ("shared_softmax_nobias", 64, 8, 2, 1, "softmax", False, False, False, True, False, False, False),
-        ("combined_sigmoid", 128, 8, 2, 1, "sigmoid", True, False, True, True, False, False, False),
-        ("combined_identity", 128, 8, 2, 1, "identity", True, False, True, True, False, False, False),
-        ("experts_6_sigmoid", 128, 6, 2, 1, "sigmoid", True, False, False, False, False, False, False),
-        ("experts_6_softmax", 128, 6, 2, 1, "softmax", True, False, False, False, False, False, False),
-        ("experts_6_mask", 128, 6, 2, 1, "identity", True, False, True, False, False, False, False),
-        ("experts_6_shared", 128, 6, 2, 1, "sqrtsoftplus", True, False, False, True, False, False, False),
-        ("pmap_sigmoid", 128, 8, 2, 0, "sigmoid", True, False, False, False, True, False, False),
-        ("pmap_identity", 128, 8, 2, 0, "identity", True, False, False, False, True, False, False),
-        ("pmap_softmax_mask", 128, 8, 2, 0, "softmax", True, False, True, False, True, False, False),
-        ("pmap_shared_sigmoid", 128, 8, 2, 1, "sigmoid", True, False, False, True, True, False, False),
-        ("pmap_shared_mask", 128, 8, 2, 1, "identity", True, False, True, True, True, False, False),
-        ("img_bias_identity", 128, 8, 2, 1, "identity", True, True, False, False, False, False, False),
-        ("img_bias_sigmoid", 128, 8, 2, 1, "sigmoid", True, True, False, False, False, False, False),
-        ("img_bias_nobias", 64, 8, 2, 1, "sigmoid", False, True, False, False, False, False, False),
-        ("img_bias_softmax", 128, 8, 2, 1, "softmax", True, True, False, False, False, False, False),
-        ("img_bias_mask", 128, 8, 2, 1, "identity", True, True, True, False, False, False, False),
-        ("img_bias_shared", 128, 8, 2, 1, "sigmoid", True, True, False, True, False, False, False),
-        ("img_bias_pmap", 128, 8, 2, 0, "identity", True, True, False, False, True, False, False),
-        ("img_bias_all", 128, 8, 2, 1, "sigmoid", True, True, True, True, True, False, False),
-        ("fix_routing_sigmoid", 128, 8, 2, 1, "sigmoid", True, False, False, False, False, True, False),
-        ("fix_routing_softmax", 128, 8, 2, 1, "softmax", True, False, False, False, False, True, False),
-        ("fix_routing_identity", 128, 8, 2, 1, "identity", True, False, False, False, False, True, False),
-        ("fix_routing_mask", 128, 8, 2, 1, "identity", True, False, True, False, False, True, False),
-        ("fix_routing_shared", 128, 8, 2, 1, "sigmoid", True, False, False, True, False, True, False),
-        ("fix_routing_img_bias", 128, 8, 2, 1, "softmax", True, True, False, False, False, True, False),
-        ("fix_routing_pmap", 128, 8, 2, 0, "identity", True, False, False, False, True, True, False),
-        ("fix_routing_all", 128, 8, 2, 1, "sigmoid", True, True, True, True, True, True, False),
-        ("fr_sigmoid", 128, 8, 2, 1, "sigmoid", True, False, False, False, False, False, True),
-        ("fr_identity", 128, 8, 2, 1, "identity", True, False, False, False, False, False, True),
-        ("fr_mask", 128, 8, 2, 1, "sigmoid", True, False, True, False, False, False, True),
-        ("fr_shared", 128, 8, 2, 1, "identity", True, False, False, True, False, False, True),
-        ("fr_img_bias", 128, 8, 2, 1, "softmax", True, True, False, False, False, False, True),
-        # Accuracy mismatch
-        # ("fr_pmap",              128, 8, 2, 0, "identity",     True,  False, False, False, True, False, True),
-        # ("fr_all",               128, 8, 2, 1, "sigmoid",      True,  True,  True,  True,  True, False, True),
-    ])
-def test_moe_topk_gate(profiler, runs, compile_only, test_name, num_tokens, num_routed_experts, num_topk,
-                       num_shared_experts, scoring_func, with_bias, with_image_bias, with_mask, use_shared_as_routed,
-                       with_physical_map, with_fix_routing, with_force_random, use_inline_vf):
-    aligned_experts = _align_up(num_routed_experts, FLOAT32_ALIGN)
-    aligned_k = _align_up(max(num_topk + num_shared_experts, 1), FLOAT32_ALIGN)
-
-    logits = torch.randn(num_tokens, num_routed_experts, dtype=torch.float32)
-
-    run_and_compare(profiler, runs, logits, num_topk, num_routed_experts, num_shared_experts, scoring_func, with_bias,
-                    with_image_bias, with_mask, use_shared_as_routed, aligned_experts, aligned_k,
-                    with_physical_map=with_physical_map, with_fix_routing=with_fix_routing,
-                    with_force_random=with_force_random, compile_only=compile_only, use_inline_vf=use_inline_vf)
 
 
 @pytest.mark.parametrize("use_inline_vf", [
