@@ -74,7 +74,6 @@ Memory operations
     copy_in
     copy_out
     gather
-    reindex
     scatter
 
 
@@ -156,6 +155,7 @@ Indexing operations
     :nosignatures:
 
     mask
+    reindex
     where
 
 

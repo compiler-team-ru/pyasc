@@ -109,7 +109,6 @@ from .language.memory_ops import (
     copy_in,
     copy_out,
     gather,
-    reindex,
     scatter,
 )
 from .language.low_level_ops import (
@@ -164,6 +163,7 @@ from .language.unary_ops import (
 )
 from .language.indexing_ops import (
     mask,
+    reindex,
     where,
 )
 from .language.reduction_ops import (
@@ -237,7 +237,6 @@ __all__ += [
     "copy_in",
     "copy_out",
     "gather",
-    "reindex",
     "scatter",
     # .language.low_level_ops
     "buffer",
@@ -287,6 +286,7 @@ __all__ += [
     "tanh",
     # .language.indexing_ops
     "mask",
+    "reindex",
     "where",
     # .language.reduction_ops
     "reduce_sum",
