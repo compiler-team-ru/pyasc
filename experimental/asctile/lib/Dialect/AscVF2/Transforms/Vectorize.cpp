@@ -691,10 +691,12 @@ Value vectorizeReduce(
         rewriter.create<vector::TransferWriteOp>(
             loc, reduced, dstBuf, writeIndices, AffineMapAttr::get(writeMap), rewriter.getBoolArrayAttr({true}));
     } else {
+        auto resultType = reduction.resultType;
         AffineMap writeMap = AffineMap::get(
-            inputType.getRank(), 0, rewriter.getAffineDimExpr(inputType.getRank() - 1), op->getContext());
+            resultType.getRank(), 0, rewriter.getAffineDimExpr(resultType.getRank() - 1), op->getContext());
         SmallVector<Value> writeIndices(leadingIndices.begin(), leadingIndices.end());
-        writeIndices.push_back(rewriter.create<arith::ConstantIndexOp>(loc, 0));
+        if (resultType.getRank() == inputType.getRank())
+            writeIndices.push_back(rewriter.create<arith::ConstantIndexOp>(loc, 0));
         rewriter.create<vector::TransferWriteOp>(
             loc, reduced, dstBuf, writeIndices, AffineMapAttr::get(writeMap), rewriter.getBoolArrayAttr({true}));
     }

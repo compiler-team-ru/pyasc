@@ -117,6 +117,20 @@ func.func @final_axis_reduction(%arg0: tensor<2x129xf32, #asctile.local<UB>>, %a
   return %1 : tensor<2x1xf32, #asctile.local<UB>>
 }
 
+// CHECK-LABEL: func.func @final_axis_reduction_without_keep_dims(%arg0: tensor<2x129xf32, #asctile.local<UB>>, %arg1: tensor<2x129xf32, #asctile.local<UB>>) -> tensor<2xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: %[[DST_BUF:.*]] = memref.alloca() : memref<2xf32, 26>
+// CHECK: affine.for %arg2 = 0 to 2 {
+// CHECK: affine.for %arg3 = 0 to 129 step 64 iter_args(%arg4 = %{{.+}}) -> (vector<64xf32>) {
+// CHECK: ascvf2.reduce <sum>
+// CHECK: vector.transfer_write %{{.+}}, %[[DST_BUF]][%arg2] {in_bounds = [true]} : vector<1xf32>, memref<2xf32, 26>
+// CHECK: ascvf2.to_tensor %[[DST_BUF]] : memref<2xf32, 26> to tensor<2xf32, #asctile.local<UB>>
+// CHECK: return
+func.func @final_axis_reduction_without_keep_dims(%arg0: tensor<2x129xf32, #asctile.local<UB>>, %arg1: tensor<2x129xf32, #asctile.local<UB>>) -> tensor<2xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %0 = arith.addf %arg0, %arg1 : tensor<2x129xf32, #asctile.local<UB>>
+  %1 = asctile.reduce <sum> %0 {dims = [1 : i32]} : tensor<2x129xf32, #asctile.local<UB>>, tensor<2xf32, #asctile.local<UB>>
+  return %1 : tensor<2xf32, #asctile.local<UB>>
+}
+
 // CHECK-LABEL: func.func @reduce_as_1d_nested(%arg0: tensor<2x129xf32, #asctile.local<UB>>, %arg1: tensor<2x129xf32, #asctile.local<UB>>) -> tensor<1xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
 // CHECK: arith.mulf
 // CHECK: affine.for %arg2 = 0 to 2 iter_args(%{{.+}} = %{{.+}}) -> (vector<64xf32>) {
