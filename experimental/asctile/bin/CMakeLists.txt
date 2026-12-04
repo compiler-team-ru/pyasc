@@ -23,6 +23,7 @@ target_link_libraries(${TARGET_NAME} PRIVATE
   ${conversion_libs}
   ${extension_libs}
 
+  AscBufDialect
   AscTileDialect
   AscVFDialect
   AscVF2Dialect
@@ -70,7 +71,9 @@ target_link_libraries(${TARGET_NAME} PRIVATE
   MLIREmitAsc
   MLIRMlirOptMain
 
+  AscBufTransforms
   AscTileAscendCTransforms
+  AscBufToAscendC
   AscTileLowerToAsc
   AscTileTransforms
   AscVFTransforms

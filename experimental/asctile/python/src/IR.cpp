@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include "asctile/Dialect/AscBuf/IR/AscBuf.h"
 #include "asctile/Dialect/AscTile/IR/AscTile.h"
 #include "asctile/Dialect/AscTile/Utils/Attributes.h"
 #include "asctile/Dialect/AscVF/IR/AscVF.h"
@@ -165,7 +166,9 @@ void mlir::asctile::initIRModule(py::module&& m)
     m.def("load_dialects", [](MLIRContext& context) {
         DialectRegistry registry;
         ascendc::registerReusableSrcModels(registry);
-        registry.insert<asctile::AscTileDialect, ascvf::AscVFDialect, ascvf2::AscVF2Dialect, tensor::TensorDialect>();
+        registry.insert<
+            ascbuf::AscBufDialect, asctile::AscTileDialect, ascvf::AscVFDialect, ascvf2::AscVF2Dialect,
+            tensor::TensorDialect>();
         asctile::registerExternalModels(registry);
         ascvf::registerExternalModels(registry);
         ascvf2::registerExternalModels(registry);

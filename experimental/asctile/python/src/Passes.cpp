@@ -10,7 +10,9 @@
 
 #include "asctile/Dialect/AscendC/Transforms/Passes.h"
 
+#include "asctile/Conversion/AscBufToAscendC/Passes.h"
 #include "asctile/Conversion/LowerToAsc/Passes.h"
+#include "asctile/Dialect/AscBuf/Transforms/Passes.h"
 #include "asctile/Dialect/AscTile/Transforms/Passes.h"
 #include "asctile/Dialect/AscVF/Transforms/Passes.h"
 #include "asctile/Dialect/AscVF2/Transforms/Passes.h"
@@ -36,6 +38,18 @@ namespace py = pybind11;
 using namespace mlir;
 
 namespace {
+
+void defineAscBufPasses(py::module& mod)
+{
+    using namespace ascbuf;
+    using namespace pybind11::literals;
+    auto m = mod.def_submodule("ascbuf");
+    DEFINE_ADD_PASS_ON(func::FuncOp, "add_bufferize", createBufferizePass);
+    DEFINE_ADD_PASS_ON(func::FuncOp, "add_tile_to_buf", createTileToBufPass);
+
+    // AscBufToAscendC
+    DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_ascbuf", createLowerAscBufPass);
+}
 
 void defineAscendCPasses(py::module& mod)
 {
@@ -198,6 +212,7 @@ void defineLowerToAscPasses(py::module& mod)
 void mlir::asctile::initPassesModule(py::module&& m)
 {
     defineAffinePasses(m);
+    defineAscBufPasses(m);
     defineAscendCPasses(m);
     defineAscTilePasses(m);
     defineAscVFPasses(m);
