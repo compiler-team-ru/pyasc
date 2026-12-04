@@ -10,6 +10,8 @@ from asc.experimental import asctile
 import pytest
 import torch
 
+from .reference import flash_attention_reference
+
 softmax_o_buf_id = 1
 
 
@@ -66,13 +68,15 @@ def bmm2(l1p, l1v):
 
 
 @asctile.jit(cv_ratio=2, reuse_alloc=2, vf_fusion=True)
-def fused_infer_attention(q_ptr: asctile.GlobalAddress, q_rope_ptr: asctile.GlobalAddress, k_ptr: asctile.GlobalAddress,
-                          k_rope_ptr: asctile.GlobalAddress, v_ptr: asctile.GlobalAddress, o_ptr: asctile.GlobalAddress,
-                          lse_ptr: asctile.GlobalAddress, ws_o_ptr: asctile.GlobalAddress, B: asctile.ConstExpr,
-                          S1: asctile.ConstExpr, S2: asctile.ConstExpr, N: asctile.ConstExpr, N_kv: asctile.ConstExpr,
-                          D: asctile.ConstExpr, R: asctile.ConstExpr, dtype: asctile.ConstExpr,
-                          scale_factor: asctile.ConstExpr, step1: asctile.ConstExpr, step2: asctile.ConstExpr,
-                          g_group: asctile.ConstExpr, s2_unroll: asctile.ConstExpr, kv_cache: asctile.ConstExpr):
+def fused_infer_attention_noquant_mla(q_ptr: asctile.GlobalAddress, q_rope_ptr: asctile.GlobalAddress,
+                                      k_ptr: asctile.GlobalAddress, k_rope_ptr: asctile.GlobalAddress,
+                                      v_ptr: asctile.GlobalAddress, o_ptr: asctile.GlobalAddress,
+                                      lse_ptr: asctile.GlobalAddress, ws_o_ptr: asctile.GlobalAddress,
+                                      B: asctile.ConstExpr, S1: asctile.ConstExpr, S2: asctile.ConstExpr,
+                                      N: asctile.ConstExpr, N_kv: asctile.ConstExpr, D: asctile.ConstExpr,
+                                      R: asctile.ConstExpr, dtype: asctile.ConstExpr, scale_factor: asctile.ConstExpr,
+                                      step1: asctile.ConstExpr, step2: asctile.ConstExpr, g_group: asctile.ConstExpr,
+                                      s2_unroll: asctile.ConstExpr, kv_cache: asctile.ConstExpr):
     q_gm = asctile.global_tensor(q_ptr, [B * N * S1, D], l2_cache=False)
     qr_gm = asctile.global_tensor(q_rope_ptr, [B * N * S1, R], l2_cache=False)
     k_gm = asctile.global_tensor(k_ptr, [B * N_kv * S2, D], l2_cache=kv_cache)
@@ -149,33 +153,6 @@ def fused_infer_attention(q_ptr: asctile.GlobalAddress, q_rope_ptr: asctile.Glob
             asctile.copy_out(lse, lse_gm, [q_row])
 
 
-def fused_infer_attention_torch_ref(q, q_rope, k, k_rope, v, scale):
-    # This reference requires much less memory for input tensors initialization
-    # than torch.nn.functional.scaled_dot_product_attention.
-    B, N, S1, D = q.shape
-    N_kv = k.shape[1]
-    N_repeats = N // N_kv
-    o_ref = torch.zeros(B, N, S1, D, dtype=torch.float32)
-    lse_ref = torch.zeros(B, N, S1, dtype=torch.float32)
-    for b in range(B):
-        q_b = q[b].to(torch.float32)  # [N, S1, D]
-        qr_b = q_rope[b].to(torch.float32)  # [N, S1, R]
-        for kv_head in range(N_kv):
-            # All query heads [lo:hi] share this kv head (repeat_interleave).
-            lo = kv_head * N_repeats
-            hi = lo + N_repeats
-            q_slice = q_b[lo:hi]  # [N_repeats, S1, D]
-            qr_slice = qr_b[lo:hi]  # [N_repeats, S1, R]
-            k_b = k[b, kv_head].to(torch.float32)  # [S2, D]
-            kr_b = k_rope[b, kv_head].to(torch.float32)  # [S2, R]
-            v_b = v[b, kv_head].to(torch.float32)  # [S2, D]
-            scores = (torch.matmul(q_slice, k_b.T) + torch.matmul(qr_slice, kr_b.T)) * scale  # [N_repeats, S1, S2]
-            p = torch.softmax(scores, dim=-1)  # [N_repeats, S1, S2]
-            lse_ref[b, lo:hi] = torch.logsumexp(scores, dim=-1)
-            o_ref[b, lo:hi] = torch.matmul(p, v_b)  # [N_repeats, S1, D]
-    return o_ref, lse_ref
-
-
 # Q: [B, S1, N, D]
 # V,K: [B, S2, N_k, D]
 # yapf: disable
@@ -199,8 +176,8 @@ test_cases = [
 
 
 @pytest.mark.parametrize("block_num, input_shapes, torch_dtype, g_group, step2, s2_unroll", test_cases)
-def test_fused_infer_attention(profiler, runs, block_num, input_shapes, torch_dtype, g_group, step2, s2_unroll,
-                               compile_only):
+def test_fused_infer_attention_noquant_mla(profiler, runs, block_num, input_shapes, torch_dtype, g_group, step2,
+                                           s2_unroll, compile_only):
     q_shape, v_shape, layout = input_shapes
     if layout == "BNSD":
         B, N, S1, D = q_shape
@@ -241,11 +218,12 @@ def test_fused_infer_attention(profiler, runs, block_num, input_shapes, torch_dt
     with profiler.profile():
         for _ in range(runs):
             # Kernel is based on NoQuant MLA Flash Attention with RoPE and same K and V (when D is 512)
-            fused_infer_attention[block_num](q, q_rope, k, k_rope, k, o, lse, ws_o, B, S1, S2, N, N_kv, D, R,
-                                             asctile_dtype, scale_factor, step1, step2, g_group, s2_unroll, kv_cache)
+            fused_infer_attention_noquant_mla[block_num](q, q_rope, k, k_rope, k, o, lse, ws_o, B, S1, S2, N, N_kv, D,
+                                                         R, asctile_dtype, scale_factor, step1, step2, g_group,
+                                                         s2_unroll, kv_cache)
     if compile_only:
         return
-    o_ref, lse_ref = fused_infer_attention_torch_ref(q, q_rope, k, k_rope, k, scale_factor)
+    o_ref, lse_ref = flash_attention_reference(q, k, k, scale_factor, q_rope=q_rope, k_rope=k_rope, return_lse=True)
     o_ref = o_ref.to(torch_dtype)
     torch.testing.assert_close(o, o_ref, atol=1e-3, rtol=1e-3)
     torch.testing.assert_close(lse, lse_ref, atol=1e-3, rtol=1e-3)
