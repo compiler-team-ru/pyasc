@@ -76,7 +76,7 @@ def sum_k_tiles(c_gm, ws_gm, bias_gm, ws_row_off, m_gm_off, n_gm_off, sk_k_tiles
     asctile.copy_out(sum_tile.to(quant_type), c_gm, [m_gm_off, n_gm_off])
 
 
-@asctile.jit(reuse_alloc=2)
+@asctile.jit(reuse_alloc=True)
 def mm3_streamk_kernel(a_ptr: asctile.GlobalAddress, b_ptr: asctile.GlobalAddress, c_ptr: asctile.GlobalAddress,
                        bias_ptr: asctile.GlobalAddress, workspace_ptr: asctile.GlobalAddress,
                        a_shape: asctile.ConstExpr, b_shape: asctile.ConstExpr, m_L1: asctile.ConstExpr,

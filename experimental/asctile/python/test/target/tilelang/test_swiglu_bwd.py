@@ -30,7 +30,7 @@ FP8_MAX = 448.0
 AMAX_CLAMP_MIN = 1e-4
 
 
-@asctile.jit(vf_fusion=True, reuse_alloc=2)
+@asctile.jit(vf_fusion=True, reuse_alloc=True)
 def swiglu_backward_kernel(
     x_ptr: asctile.GlobalAddress,
     x_sf_ptr: asctile.GlobalAddress,

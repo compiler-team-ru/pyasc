@@ -45,7 +45,7 @@ def check_untouched(tensor: torch.Tensor) -> None:
         f"kernel wrote the output of a disabled feature ({tensor.dtype} tensor)"
 
 
-@asctile.jit(reuse_alloc=2, vf_fusion=True)
+@asctile.jit(reuse_alloc=True, vf_fusion=True)
 def norm_forward_kernel(x_ptr: asctile.GlobalAddress, weight_ptr: asctile.GlobalAddress,
                         residual_ptr: asctile.GlobalAddress, out_ptr: asctile.GlobalAddress,
                         out_sf_ptr: asctile.GlobalAddress, out_bf16_ptr: asctile.GlobalAddress,

@@ -161,12 +161,11 @@ kernel[8](x, y, out, size, TILE=256)    # Launch with 8 cores
 ```
 
 ### JIT Compile Options
-- `run_asctile_passes=True`: Enable AscTile + AscLower pipeline (enabled by default when using `@asctile.jit`)
-- `static_alloc=True`: Static vs TPipe-managed UB allocation
-- `reuse_alloc=0`: Reuse freed UB regions (`1` to enable)
 - `always_compile=False`: Bypass cache, recompile every call
-- `opt_level=3`: Bisheng optimization level (1-3)
-Other options in @python/asc/runtime/compiler.py (CompileOptions dataclass).
+- `debug=False`: Enable debugging capabilities, such as `device_print`
+- `static_alloc=True`: Static vs TPipe-managed UB allocation
+- `reuse_alloc=False`: Reuse freed memory regions to minimize UB/L1/L0 pressure
+Other options in @python/asctile/runtime/compiler.py (CompileOptions dataclass).
 
 ### Architecture Notes
 - `../../python/asc/`: Core Python package (codegen, language APIs, runtime, lib bindings)
@@ -197,7 +196,7 @@ Other options in @python/asc/runtime/compiler.py (CompileOptions dataclass).
 ### Key MLIR Passes
 - **AscTile**: UnrollLoop, PromotePureOps, TransformMathOps, LegalizeMatmul, FoldCast
 - **LowerToAsc**: LowerAscTile, LowerAscTileDataTransfer, LowerArith, LowerMath, LowerSCF, LowerAtomic
-- **Asc**: InsertSync, InsertBufIdSync, HoistTensorAllocation, ReuseUBAllocation, ComputeMemoryConsumption
+- **Asc**: InsertSync, InsertBufIdSync, HoistTensorAllocation, ReuseTensorAllocation, ComputeMemoryConsumption
 
 ### Hardware Targets
 - Ascend 910B series (C220 architecture): Ascend910B1, B2, B2C, B3, B4, B4-1

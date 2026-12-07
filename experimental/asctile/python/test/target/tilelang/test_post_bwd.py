@@ -1,12 +1,10 @@
 # Copyright (c) 2026 Huawei Technologies Co., Ltd.
-# This program is free software, you can redistribute it and/or modify it under
-# the terms and conditions of the CANN Open Software License Agreement Version
-# 2.0 (the "License").  Please refer to the License for details. You may not use
-# this file except in compliance with the License.  THIS SOFTWARE IS PROVIDED ON
-# AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
-# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR
-# A PARTICULAR PURPOSE.  See LICENSE in the root of the software repository for
-# the full text of the License.
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+# CANN Open Software License Agreement Version 2.0 (the "License").
+# Please refer to the License for details. You may not use this file except in compliance with the License.
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+# See LICENSE in the root of the software repository for the full text of the License.
 """
 Target benchmark + correctness test for the AscTile ``post`` backward.
 
@@ -40,7 +38,7 @@ def _h_blk(h: int) -> int:
     form: 3 tile buffers (d_o, x, res) + d_x_ub + d_residual output +
     d_post_lanes [MHC_PAD, VEC] ~2 KB + d_comb_lanes [MHC, MHC_PAD, VEC] ~8 KB;
     peak (main VF, all tile buffers live) ~147 KB at H_TILE=4096, and with
-    reuse_alloc=2 the freed d_x_ub+d_residual (40 KB) cover the d_post/d_comb
+    reuse_alloc=True the freed d_x_ub+d_residual (40 KB) cover the d_post/d_comb
     lanes (10 KB). So h<=4096 uses h directly (single tile); h>4096 splits
     into 2 tiles capped at 4096.
 
@@ -63,7 +61,7 @@ def _h_blk(h: int) -> int:
     return blk
 
 
-@asctile.jit(reuse_alloc=2, vf_fusion=True)
+@asctile.jit(reuse_alloc=True, vf_fusion=True)
 def post_bwd_kernel(d_o_ptr: asctile.GlobalAddress, x_ptr: asctile.GlobalAddress, residual_ptr: asctile.GlobalAddress,
                     post_mix_ptr: asctile.GlobalAddress, comb_mix_ptr: asctile.GlobalAddress,
                     d_x_ptr: asctile.GlobalAddress, d_residual_ptr: asctile.GlobalAddress,
@@ -104,7 +102,7 @@ def post_bwd_kernel(d_o_ptr: asctile.GlobalAddress, x_ptr: asctile.GlobalAddress
             d_post_acc = d_post_acc + asctile.reduce_sum(d_o * asctile.expand_dims(x, 0), 1)  # [MHC]
 
             # Share each res_row load between d_residual and d_comb to overlap MTE2 with V-pipe compute.
-            # The reductions consume their broadcast temps sequentially, allowing reuse_alloc=2 to share UB.
+            # The reductions consume their broadcast temps sequentially, allowing reuse_alloc=True to share UB.
             for mi in asctile.static_range(MHC):
                 comb_row = asctile.copy_in(comb_gm, [cbase + mi, 0], [MHC])  # [MHC] fp32
                 res_row = asctile.cast(asctile.copy_in(res_gm, [cbase + mi, h_off], [H_TILE]),
@@ -130,7 +128,7 @@ def post_bwd_kernel(d_o_ptr: asctile.GlobalAddress, x_ptr: asctile.GlobalAddress
         asctile.copy_out(dc3, d_comb_gm, [cbase + 3, 0])
 
 
-@asctile.jit(reuse_alloc=2, vf_fusion=True)
+@asctile.jit(reuse_alloc=True, vf_fusion=True)
 def post_bwd_vf_kernel(d_o_ptr: asctile.GlobalAddress, x_ptr: asctile.GlobalAddress,
                        residual_ptr: asctile.GlobalAddress, post_mix_ptr: asctile.GlobalAddress,
                        comb_mix_ptr: asctile.GlobalAddress, d_x_ptr: asctile.GlobalAddress,

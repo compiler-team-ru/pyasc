@@ -6,7 +6,7 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 """
-Fused Infer Grouped Query Attention 
+Fused Infer Grouped Query Attention
 """
 
 from asc.experimental import asctile
@@ -48,7 +48,7 @@ def bmm2(l1p, l1v):
     return asctile.matmul(l0p, l0v)
 
 
-@asctile.jit(cv_ratio=2, reuse_alloc=2, vf_fusion=True)
+@asctile.jit(cv_ratio=2, reuse_alloc=True, vf_fusion=True)
 def fused_infer_attention_gqa(q_ptr: asctile.GlobalAddress, k_ptr: asctile.GlobalAddress, v_ptr: asctile.GlobalAddress,
                               o_ptr: asctile.GlobalAddress, bt_ptr: asctile.GlobalAddress,
                               actual_seq_kv_ptr: asctile.GlobalAddress, lse_ptr: asctile.GlobalAddress,

@@ -397,7 +397,7 @@ AscendC::Reg::DataCopy<float, AscendC::Reg::StoreDist::DIST_NORM_B32>(out_ptr + 
         asctile.copy_out(out_tile, out_gm, [offset])
 
 
-@asctile.jit(reuse_alloc=2, vf_fusion=True)
+@asctile.jit(reuse_alloc=True, vf_fusion=True)
 def sinkhorn_bwd_kernel(grad_ptr: asctile.GlobalAddress, x_ptr: asctile.GlobalAddress, mask_ptr: asctile.GlobalAddress,
                         idx_f_ptr: asctile.GlobalAddress, idx_inv_ptr: asctile.GlobalAddress,
                         out_ptr: asctile.GlobalAddress, num_tokens: int, REPEAT: asctile.ConstExpr[int],

@@ -48,7 +48,7 @@ def device_core_num():
     return CORE_NUM
 
 
-@asctile.jit(reuse_alloc=2)
+@asctile.jit(reuse_alloc=True)
 def per_token_cast_tk(x_ptr: asctile.GlobalAddress, out_ptr: asctile.GlobalAddress, out_sf_ptr: asctile.GlobalAddress,
                       num_tokens, hidden, tile_shape: asctile.ConstExpr, sf_only: asctile.ConstExpr,
                       use_col_major_sf: asctile.ConstExpr, unroll_factor: asctile.ConstExpr):
@@ -95,7 +95,7 @@ def per_token_cast_tk(x_ptr: asctile.GlobalAddress, out_ptr: asctile.GlobalAddre
             asctile.copy_out(out, out_gm, [row_base, col_base], real_shape=[valid_rows, tile_k])
 
 
-@asctile.jit(reuse_alloc=2)
+@asctile.jit(reuse_alloc=True)
 def per_token_cast_tk_cast_only(x_ptr: asctile.GlobalAddress, sf_ptr: asctile.GlobalAddress,
                                 out_ptr: asctile.GlobalAddress, num_tokens, hidden, tile_shape: asctile.ConstExpr,
                                 unroll_factor: asctile.ConstExpr):
@@ -130,7 +130,7 @@ def per_token_cast_tk_cast_only(x_ptr: asctile.GlobalAddress, sf_ptr: asctile.Gl
         asctile.copy_out(out, out_gm, [row_base, col_base], real_shape=[valid_rows, tile_k])
 
 
-@asctile.jit(reuse_alloc=2)
+@asctile.jit(reuse_alloc=True)
 def per_token_cast_tk_prequant(x_ptr: asctile.GlobalAddress, x_sf_ptr: asctile.GlobalAddress,
                                out_ptr: asctile.GlobalAddress, out_sf_ptr: asctile.GlobalAddress, num_tokens, hidden,
                                tile_shape: asctile.ConstExpr, in_sf_token_block: asctile.ConstExpr,

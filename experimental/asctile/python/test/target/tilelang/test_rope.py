@@ -32,7 +32,7 @@ HALF_D_PF32_TENSORS = 6
 UB_ALIGN_BYTES = 32
 
 
-@asctile.jit(reuse_alloc=2)
+@asctile.jit(reuse_alloc=True)
 def rope_kernel(x_ptr: asctile.GlobalAddress, y_ptr: asctile.GlobalAddress, cs_ptr: asctile.GlobalAddress,
                 positions_ptr: asctile.GlobalAddress, seqlen, cache_rows, nheads: asctile.ConstExpr,
                 head_tiles: asctile.ConstExpr, heads_per_tile: asctile.ConstExpr, head_size: asctile.ConstExpr,

@@ -76,13 +76,6 @@ void defineAscendCPasses(py::module& mod)
     DEFINE_ADD_PASS("add_remove_debug_ops", createRemoveDebugOpsPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_reuse_tensor_allocation", createReuseTensorAllocationPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_unify_bias_tensor", createUnifyBiasTensorPass);
-
-    m.def(
-        "add_reuse_ub_allocation",
-        [](PassManager& pm, bool reuseInOut) {
-            pm.addNestedPass<func::FuncOp>(createReuseUBAllocationPass(reuseInOut));
-        },
-        "pm"_a, "reuse_in_out"_a = false);
 }
 
 void defineAffinePasses(py::module& mod)

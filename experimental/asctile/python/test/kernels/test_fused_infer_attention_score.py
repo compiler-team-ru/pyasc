@@ -59,7 +59,7 @@ def bmm2(l1p, l1v):
     return mm_acc
 
 
-@asctile.jit(cv_ratio=2, reuse_alloc=2, vf_fusion=True)
+@asctile.jit(cv_ratio=2, reuse_alloc=True, vf_fusion=True)
 def flash_attention_pyasc(q_ptr: asctile.GlobalAddress, k_ptr: asctile.GlobalAddress, v_ptr: asctile.GlobalAddress,
                           o_ptr: asctile.GlobalAddress, ws_o_ptr: asctile.GlobalAddress, B: asctile.ConstExpr,
                           S1: asctile.ConstExpr, S2: asctile.ConstExpr, N: asctile.ConstExpr, N_kv: asctile.ConstExpr,

@@ -24,7 +24,7 @@ VREG_ELEMS = 64
 BATCH = 8
 
 
-@asctile.jit(reuse_alloc=2, vf_fusion=True)
+@asctile.jit(reuse_alloc=True, vf_fusion=True)
 def topk_gate_kernel(scores_ptr: asctile.GlobalAddress, idx_ptr: asctile.GlobalAddress,
                      k_idx_ptr: asctile.GlobalAddress, out_ptr: asctile.GlobalAddress, num_tokens: int,
                      num_experts: asctile.ConstExpr[int], N_PAD: asctile.ConstExpr[int], K: asctile.ConstExpr[int],
@@ -81,7 +81,7 @@ def topk_gate_kernel(scores_ptr: asctile.GlobalAddress, idx_ptr: asctile.GlobalA
         asctile.copy_out(topk_out_i64, out_gm, [base_row, 0], real_shape=[_batch, int(K)])
 
 
-@asctile.jit(reuse_alloc=0, vf_fusion=True, always_compile=True)
+@asctile.jit(reuse_alloc=False, vf_fusion=True, always_compile=True)
 def topk_gate_vf_kernel(scores_ptr: asctile.GlobalAddress, idx_ptr: asctile.GlobalAddress,
                         k_idx_ptr: asctile.GlobalAddress, out_ptr: asctile.GlobalAddress, num_tokens: int,
                         num_experts: asctile.ConstExpr[int], N_PAD: asctile.ConstExpr[int], K: asctile.ConstExpr[int],

@@ -42,18 +42,10 @@ class CompileOptions(CompileOptionsBase):
     **This feature is enabled by default**, which is usually a must, but may be disabled for the debugging purposes.
     """
 
-    reuse_alloc: Literal[0, 1, 2] = 0
+    reuse_alloc: bool = False
     """
     Try to reduce the on-chip memory usage by replacing the tensors with those allocated earlier but became unused.
     Having this feature enabled may help to avoid memory overflow but may introduce performance regressions.
-
-    ===== ======
-    Value Effect
-    ===== ======
-    ``0`` Disable the feature (default)
-    ``1`` Enable the feature, use a legacy implementation
-    ``2`` Enable the feature, use a modern implementation (recommended)
-    ===== ======
     """
 
     static_alloc: Optional[bool] = None
@@ -86,8 +78,6 @@ class Compiler(CompilerBase):
         super().__init__(options)
         if self.options.cv_ratio not in (1, 2):
             raise RuntimeError(f"'cv_ratio' is only allowed to be 1, 2 for the {self.arch} architecture")
-        if self.options.reuse_alloc not in (0, 1, 2):
-            raise RuntimeError("'reuse_alloc' is only allowed to be 0, 1, 2")
         if self.options.vf_fusion not in (0, 1, 2):
             raise RuntimeError("'vf_fusion' is only allowed to be 0, 1, 2")
         if self.options.vf_fusion and self.arch != CompilationArch.C310:
@@ -212,8 +202,6 @@ class Compiler(CompilerBase):
         asctile.passes.ascendc.add_fixup_mmad_acc_params_pass(pm)
         passes.ascendc.add_input_output_tensor(pm)
         asctile.passes.ascendc.add_reify_buffer_by_id(pm)
-        if self.options.reuse_alloc == 1:
-            asctile.passes.ascendc.add_reuse_ub_allocation(pm, reuse_in_out=True)
         asctile.passes.asctile.add_unroll_loop(pm, annotate=True)
         asctile.passes.ascendc.add_compute_reuse_group(pm)
         passes.common.add_canonicalizer(pm)
@@ -232,9 +220,7 @@ class Compiler(CompilerBase):
             asctile.passes.ascvf.add_canonicalize_vf_group(pm)
             passes.common.add_canonicalizer(pm)
             passes.common.add_cse(pm)
-        if self.options.reuse_alloc == 1:
-            asctile.passes.ascendc.add_reuse_ub_allocation(pm, reuse_in_out=False)
-        elif self.options.reuse_alloc == 2:
+        if self.options.reuse_alloc:
             asctile.passes.ascendc.add_reuse_tensor_allocation(pm)
         if self.options.vf_fusion == 1:
             asctile.passes.ascvf.add_materialize_load_store(pm)

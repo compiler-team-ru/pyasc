@@ -67,7 +67,7 @@ def bmm2(l1p, l1v):
     return mm_acc
 
 
-@asctile.jit(cv_ratio=2, reuse_alloc=2, vf_fusion=True)
+@asctile.jit(cv_ratio=2, reuse_alloc=True, vf_fusion=True)
 def fused_infer_attention_noquant_mla(q_ptr: asctile.GlobalAddress, q_rope_ptr: asctile.GlobalAddress,
                                       k_ptr: asctile.GlobalAddress, k_rope_ptr: asctile.GlobalAddress,
                                       v_ptr: asctile.GlobalAddress, o_ptr: asctile.GlobalAddress,

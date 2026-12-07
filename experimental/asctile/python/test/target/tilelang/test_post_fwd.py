@@ -1,12 +1,10 @@
 # Copyright (c) 2026 Huawei Technologies Co., Ltd.
-# This program is free software, you can redistribute it and/or modify it under
-# the terms and conditions of the CANN Open Software License Agreement Version
-# 2.0 (the "License").  Please refer to the License for details. You may not use
-# this file except in compliance with the License.  THIS SOFTWARE IS PROVIDED ON
-# AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
-# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR
-# A PARTICULAR PURPOSE.  See LICENSE in the root of the software repository for
-# the full text of the License.
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+# CANN Open Software License Agreement Version 2.0 (the "License").
+# Please refer to the License for details. You may not use this file except in compliance with the License.
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+# See LICENSE in the root of the software repository for the full text of the License.
 """
 Target benchmark + correctness test for the AscTile ``post`` forward.
 
@@ -50,7 +48,7 @@ def _h_blk(h: int, cap: int = VF_H_TILE_CAP) -> int:
     return blk
 
 
-@asctile.jit(reuse_alloc=2, vf_fusion=True)
+@asctile.jit(reuse_alloc=True, vf_fusion=True)
 def post_fwd_kernel(x_ptr: asctile.GlobalAddress, residual_ptr: asctile.GlobalAddress,
                     post_mix_ptr: asctile.GlobalAddress, comb_mix_ptr: asctile.GlobalAddress,
                     out_ptr: asctile.GlobalAddress, num_tokens: int, hidden: int, H_TILE: asctile.ConstExpr[int],
@@ -131,7 +129,7 @@ def post_fwd_kernel(x_ptr: asctile.GlobalAddress, residual_ptr: asctile.GlobalAd
         asctile.copy_out(asctile.cast(out_tile, asctile.bfloat16), out_gm, [obase, h_off_last])
 
 
-@asctile.jit(reuse_alloc=2, vf_fusion=True)
+@asctile.jit(reuse_alloc=True, vf_fusion=True)
 def post_fwd_vf_kernel(x_ptr: asctile.GlobalAddress, residual_ptr: asctile.GlobalAddress,
                        post_mix_ptr: asctile.GlobalAddress, comb_mix_ptr: asctile.GlobalAddress,
                        out_ptr: asctile.GlobalAddress, num_tokens: int, hidden: int, H_TILE: asctile.ConstExpr[int],

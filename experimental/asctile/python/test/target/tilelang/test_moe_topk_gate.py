@@ -37,7 +37,7 @@ def _align_up(a, alignment):
     return ((a + alignment - 1) // alignment) * alignment
 
 
-@asctile.jit(reuse_alloc=0, vf_fusion=True)
+@asctile.jit(reuse_alloc=False, vf_fusion=True)
 def moe_topk_gate_kernel(
     logits_ptr: asctile.GlobalAddress,
     bias_ptr: asctile.GlobalAddress,

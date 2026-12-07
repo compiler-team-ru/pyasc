@@ -51,7 +51,7 @@ def _build_reindex_index_inv(batch: int = BATCH) -> torch.Tensor:
     return idx
 
 
-@asctile.jit(reuse_alloc=2, vf_fusion=True)
+@asctile.jit(reuse_alloc=True, vf_fusion=True)
 def sinkhorn_fwd_kernel(x_ptr: asctile.GlobalAddress, idx_f_ptr: asctile.GlobalAddress,
                         idx_inv_ptr: asctile.GlobalAddress, out_ptr: asctile.GlobalAddress, num_tokens: int,
                         REPEAT: asctile.ConstExpr[int], EPS: asctile.ConstExpr[float],
@@ -105,7 +105,7 @@ def sinkhorn_fwd_kernel(x_ptr: asctile.GlobalAddress, idx_f_ptr: asctile.GlobalA
         asctile.copy_out(cur, out_gm, [base, 0])
 
 
-@asctile.jit(reuse_alloc=0, vf_fusion=True)
+@asctile.jit(reuse_alloc=False, vf_fusion=True)
 def sinkhorn_fwd_vf_kernel(x_ptr: asctile.GlobalAddress, idx_f_ptr: asctile.GlobalAddress,
                            idx_inv_ptr: asctile.GlobalAddress, out_ptr: asctile.GlobalAddress, num_tokens: int,
                            REPEAT: asctile.ConstExpr[int], EPS: asctile.ConstExpr[float],

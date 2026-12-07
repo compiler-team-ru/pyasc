@@ -108,7 +108,7 @@ def bmm_pv(l1p, l1v, D: asctile.ConstExpr, s1_batch: asctile.ConstExpr, step2: a
     return mm_acc
 
 
-@asctile.jit(cv_ratio=2, reuse_alloc=2, vf_fusion=True)
+@asctile.jit(cv_ratio=2, reuse_alloc=True, vf_fusion=True)
 def flash_attention_mha_kernel(q_ptr: asctile.GlobalAddress, k_ptr: asctile.GlobalAddress, v_ptr: asctile.GlobalAddress,
                                o_ptr: asctile.GlobalAddress, ws_o_ptr: asctile.GlobalAddress,
                                seq_len: asctile.ConstExpr, D: asctile.ConstExpr, dtype: asctile.ConstExpr,

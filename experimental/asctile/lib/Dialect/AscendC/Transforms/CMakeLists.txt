@@ -26,7 +26,6 @@ add_mlir_dialect_library(AscTileAscendCTransforms
   ReifyBufferById.cpp
   RemoveDebugOps.cpp
   ReuseTensorAllocation.cpp
-  ReuseUBAllocation.cpp
   UnifyBiasTensor.cpp
 
   ADDITIONAL_HEADER_DIRS
