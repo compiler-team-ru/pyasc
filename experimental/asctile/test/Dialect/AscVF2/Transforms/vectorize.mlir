@@ -337,4 +337,16 @@ func.func @select_with_small_mask(%arg0: tensor<5x1xf32, #asctile.local<UB>>, %a
   return %1 : tensor<5x1xf32, #asctile.local<UB>>
 }
 
+// CHECK-LABEL: func.func @cast_widen_f16_to_f32_tail(%arg0: tensor<96xf16, #asctile.local<UB>>) -> tensor<96xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: affine.for %arg1 = 0 to 96 step 64 {
+// CHECK: %[[mask:.*]] = vector.create_mask
+// CHECK: vector.transfer_read %{{.+}}, %{{.+}}, %[[mask]]
+// CHECK: vector.mask %[[mask]] { ascvf2.cast <noround> %{{.+}} : vector<64xf16> to vector<64xf32> }
+// CHECK: vector.transfer_write %{{.+}}, %{{.+}}, %[[mask]]
+// CHECK: }
+func.func @cast_widen_f16_to_f32_tail(%arg0: tensor<96xf16, #asctile.local<UB>>) -> tensor<96xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %0 = asctile.cast <noround> %arg0 : tensor<96xf16, #asctile.local<UB>> to tensor<96xf32, #asctile.local<UB>>
+  return %0 : tensor<96xf32, #asctile.local<UB>>
+}
+
 }

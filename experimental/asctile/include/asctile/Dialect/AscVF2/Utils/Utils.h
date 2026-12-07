@@ -12,7 +12,9 @@
 #define ASCTILE_DIALECT_ASCVF2_UTILS_UTILS_H
 
 #include "asctile/Dialect/AscTile/IR/AscTile.h"
+#include "asctile/Dialect/AscVF2/IR/AscVF2.h"
 
+#include "mlir/Dialect/Vector/IR/VectorOps.h"
 #include "mlir/IR/AffineMap.h"
 #include "mlir/IR/BuiltinTypes.h"
 #include "mlir/IR/Operation.h"
@@ -25,8 +27,10 @@
 namespace mlir {
 namespace ascvf2 {
 
-inline constexpr llvm::StringRef vectorFuncAttr = "ascvf2.vector_func";
+inline constexpr llvm::StringRef loadUnpackAttr = "ascvf2.load_unpack";
+inline constexpr llvm::StringRef storePackAttr = "ascvf2.store_pack";
 inline constexpr llvm::StringRef unalignAttr = "ascvf2.unalign";
+inline constexpr llvm::StringRef vectorFuncAttr = "ascvf2.vector_func";
 
 enum class ReductionMode {
     FinalAxis,
@@ -60,6 +64,12 @@ struct TransferDescriptor {
 FailureOr<unsigned> getElementSizeInBytes(Type type);
 
 FailureOr<unsigned> getVFVectorWidth(Operation* operation, Type elementType);
+
+Operation* getMaskedOperation(vector::MaskOp maskOp);
+
+FailureOr<unsigned> getCastSlotSize(CastOp castOp);
+
+bool isSupportedCastTypePair(Type srcType, Type dstType);
 
 bool isSupportedElementwiseOperation(Operation* operation);
 

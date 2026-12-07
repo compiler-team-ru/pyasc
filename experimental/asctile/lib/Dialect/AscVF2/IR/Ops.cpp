@@ -259,6 +259,16 @@ LogicalResult SimpleMaskRegOp::verify()
     return success();
 }
 
+bool CastOp::areCastCompatible(TypeRange inputs, TypeRange outputs)
+{
+    if (inputs.size() != 1 || outputs.size() != 1)
+        return false;
+    auto inType = dyn_cast<VectorType>(inputs.front());
+    auto outType = dyn_cast<VectorType>(outputs.front());
+    return inType && outType && inType.getShape() == outType.getShape() && inType.getElementType().isIntOrFloat() &&
+           outType.getElementType().isIntOrFloat();
+}
+
 //===----------------------------------------------------------------------===//
 // AscVF2Dialect
 //===----------------------------------------------------------------------===//

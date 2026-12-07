@@ -358,3 +358,43 @@ func.func @lower_masked_unaligned_write(%arg0: vector<64xf32>, %arg1: memref<128
   vector.transfer_write %arg0, %arg1[%c1], %mask {ascvf2.unalign, in_bounds = [true]} : vector<64xf32>, memref<128xf32, 26>
   return
 }
+
+// CHECK: %[[src:.*]] = ascendc.reg_tensor : <f32>
+// CHECK-NEXT: emitasc.ptr_offset
+// CHECK-NEXT: ascendc.data_copy_vld_reg %[[src]], {{.*}} : !ascendc.reg_tensor<f32>, memref<64xf32, 26>
+// CHECK-NEXT: %[[mask:.*]] = ascvf2.simple_mask_reg f32 static 48 : !ascendc.mask_reg
+// CHECK-NEXT: %[[reg:.*]] = ascendc.reg_tensor : <f16>
+// CHECK-NEXT: ascendc.cast_reg %[[reg]], %[[src]], %[[mask]] {roundMode = 1 : i32} : !ascendc.reg_tensor<f16>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
+// CHECK-NEXT: %[[storeMask:.*]] = ascvf2.simple_mask_reg f32 static 64 : !ascendc.mask_reg
+// CHECK-NEXT: emitasc.ptr_offset %arg1
+// CHECK-NEXT: ascendc.data_copy_vst_reg {{.*}}, %[[reg]], %[[storeMask]] {dist = 7 : i32} : memref<64xf16, 26>, !ascendc.reg_tensor<f16>, !ascendc.mask_reg
+// CHECK-NOT: vector.constant_mask
+// CHECK-NOT: vector.mask
+// CHECK-NOT: ascvf2.cast
+func.func @lower_cast_reg_constant_mask_default(%arg0: memref<64xf32, 26>, %arg1: memref<64xf16, 26>) attributes {ascvf2.vector_func} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.000000e+00 : f32
+  %src = vector.transfer_read %arg0[%c0], %pad {in_bounds = [true]} : memref<64xf32, 26>, vector<64xf32>
+  %mask = vector.constant_mask [48] : vector<64xi1>
+  %cast = vector.mask %mask { ascvf2.cast <default> %src : vector<64xf32> to vector<64xf16> } : vector<64xi1> -> vector<64xf16>
+  vector.transfer_write %cast, %arg1[%c0] {in_bounds = [true], ascvf2.store_pack} : vector<64xf16>, memref<64xf16, 26>
+  return
+}
+
+// CHECK-LABEL: func.func @lower_cast_chain_shared_mask(%arg0: memref<64xf32, 26>, %arg1: memref<64xi32, 26>, %arg2: index) attributes {ascvf2.vector_func}
+// CHECK: %[[mask:.*]] = ascvf2.simple_mask_reg {{(f32|i32)}} dynamic %arg2 : !ascendc.mask_reg
+// CHECK: ascendc.cast_reg {{.*}} {roundMode = 1 : i32} : !ascendc.reg_tensor<f16>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
+// CHECK: ascendc.cast_reg {{.*}} {roundMode = 5 : i32} : !ascendc.reg_tensor<i32>, !ascendc.reg_tensor<f16>, !ascendc.mask_reg
+// CHECK-NOT: vector.create_mask
+// CHECK-NOT: vector.mask
+// CHECK-NOT: ascvf2.cast
+func.func @lower_cast_chain_shared_mask(%arg0: memref<64xf32, 26>, %arg1: memref<64xi32, 26>, %arg2: index) attributes {ascvf2.vector_func} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.000000e+00 : f32
+  %src = vector.transfer_read %arg0[%c0], %pad {in_bounds = [true]} : memref<64xf32, 26>, vector<64xf32>
+  %mask = vector.create_mask %arg2 : vector<64xi1>
+  %narrow = vector.mask %mask { ascvf2.cast <default> %src : vector<64xf32> to vector<64xf16> } : vector<64xi1> -> vector<64xf16>
+  %wide = vector.mask %mask { ascvf2.cast <default> %narrow : vector<64xf16> to vector<64xi32> } : vector<64xi1> -> vector<64xi32>
+  vector.transfer_write %wide, %arg1[%c0] {in_bounds = [true]} : vector<64xi32>, memref<64xi32, 26>
+  return
+}

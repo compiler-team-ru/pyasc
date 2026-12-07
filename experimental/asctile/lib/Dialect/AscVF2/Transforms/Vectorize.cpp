@@ -148,7 +148,7 @@ struct ConvertElementwise : public ConversionPattern {
 
     LogicalResult matchAndRewrite(Operation* op, ArrayRef<Value>, ConversionPatternRewriter& rewriter) const override
     {
-        if (isa<asctile::BroadcastOp, asctile::ReduceOp, asctile::ReduceAs1dOp, asctile::ArangeOp>(op))
+        if (isa<asctile::BroadcastOp, asctile::ReduceOp, asctile::ReduceAs1dOp, asctile::ArangeOp, asctile::CastOp>(op))
             return failure();
         if (isa<asctile::CmpSOp, arith::CmpFOp, arith::CmpIOp, arith::SelectOp>(op))
             return failure();
@@ -266,6 +266,55 @@ struct ConvertArange : public OpConversionPattern<asctile::ArangeOp> {
         Value nextBase = rewriter.create<ascvf2::AddSOp>(loc, vectorType, currentBase, width);
         rewriter.create<affine::AffineYieldOp>(loc, ValueRange{nextBase});
 
+        adaptor->setInsertionPoint(op);
+        Value result = adaptor.createTensor(op, dstBuf, resultType);
+        rewriter.replaceOp(op, result);
+        return success();
+    }
+
+private:
+    const VFInfo& vfInfo;
+};
+
+struct ConvertCast : public OpConversionPattern<asctile::CastOp> {
+    using OpConversionPattern<asctile::CastOp>::OpConversionPattern;
+    using typename OpConversionPattern<asctile::CastOp>::OpAdaptor;
+
+    ConvertCast(TypeConverter& typeConverter, MLIRContext* context, const VFInfo& vfInfo)
+        : OpConversionPattern<asctile::CastOp>(typeConverter, context), vfInfo(vfInfo)
+    {}
+
+    LogicalResult matchAndRewrite(asctile::CastOp op, OpAdaptor, ConversionPatternRewriter& rewriter) const override
+    {
+        RewriterAdaptor adaptor(rewriter);
+        adaptor->setInsertionPoint(op);
+        auto resultType = cast<asctile::LocalTensorType>(op.getResult().getType());
+        auto inputType = cast<asctile::LocalTensorType>(op.getIn().getType());
+        if (resultType.getRank() == 0)
+            return op->emitOpError("cannot vectorize a zero-ranked tensor");
+        auto srcVectorWidth = vfInfo.getVectorWidth(inputType.getElementType());
+        auto dstVectorWidth = vfInfo.getVectorWidth(resultType.getElementType());
+        if (failed(srcVectorWidth) || failed(dstVectorWidth) || *srcVectorWidth == 0 || *dstVectorWidth == 0)
+            return op->emitError("cannot derive a non-zero vector width for the cast element types");
+        unsigned hwWidth = std::min(*srcVectorWidth, *dstVectorWidth);
+        auto vecWidth = std::min(hwWidth, static_cast<unsigned>(resultType.getShape().back()));
+
+        auto srcVectorType = VectorType::get({vecWidth}, inputType.getElementType());
+        auto dstVectorType = VectorType::get({vecWidth}, resultType.getElementType());
+        Value dstBuf = adaptor.createDestination(op, resultType);
+        Value sourceTensor = rewriter.getRemappedValue(op.getIn());
+        Value srcBuf = adaptor.createBuffer(sourceTensor);
+        ChunkContext context = adaptor.createChunkContext(op, resultType, vecWidth, hwWidth);
+        Value padding =
+            adaptor->create<arith::ConstantOp>(op->getLoc(), adaptor->getZeroAttr(inputType.getElementType()));
+        Value srcVector = adaptor->create<vector::TransferReadOp>(
+            op->getLoc(), srcVectorType, srcBuf, context.indices, context.transferMap, padding, context.mask,
+            context.inBounds);
+        Operation* castOperation =
+            adaptor->create<ascvf2::CastOp>(op->getLoc(), dstVectorType, srcVector, op.getRoundMode());
+        if (context.mask)
+            castOperation = vector::maskOperation(rewriter, castOperation, context.mask);
+        adaptor.createWrite(op, castOperation->getResult(0), dstBuf, context);
         adaptor->setInsertionPoint(op);
         Value result = adaptor.createTensor(op, dstBuf, resultType);
         rewriter.replaceOp(op, result);
@@ -758,6 +807,7 @@ struct VectorizePass : public ascvf2::impl::VectorizeBase<VectorizePass> {
         RewritePatternSet patterns(context);
         patterns.add<ConvertBroadcast>(typeConverter, context, vfInfo);
         patterns.add<ConvertArange>(typeConverter, context, vfInfo);
+        patterns.add<ConvertCast>(typeConverter, context, vfInfo);
         patterns.add<ConvertElementwise>(typeConverter, context, vfInfo);
         patterns.add<ConvertCompare, ConvertSelect>(typeConverter, context, vfInfo);
         patterns.add<ConvertReduction<asctile::ReduceOp>, ConvertReduction<asctile::ReduceAs1dOp>>(

@@ -99,6 +99,11 @@ def ArangeRegOp : RegOp<"arange_reg", "Arange", [AscFunc]> {
   let arguments = (ins AscendC_RegTensor:$dstReg, AnyType:$scalar);
 }
 
+def CastRegOp : RegOp<"cast_reg", "Cast"> {
+  let arguments = (ins AscendC_RegTensor:$dstReg, AscendC_RegTensor:$srcReg,
+                       AscendC_MaskReg:$maskReg, AscendC_RoundModeAttr:$roundMode);
+}
+
 def SelectRegOp : RegOp<"select_reg", "Select"> {
   let arguments = (ins AscendC_RegTensor:$dstReg, AscendC_RegTensor:$src0Reg,
                        AscendC_RegTensor:$src1Reg, AscendC_MaskReg:$maskReg);

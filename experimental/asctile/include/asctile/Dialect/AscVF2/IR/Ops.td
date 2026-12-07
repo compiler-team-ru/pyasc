@@ -128,6 +128,19 @@ def ArangeOp : AscVF2_Op<"arange", [Pure, AllElementTypesMatch<["scalar", "resul
   let assemblyFormat = "$scalar attr-dict `:` type($scalar) `to` type($result)";
 }
 
+def CastOp : AscVF2_Op<"cast", [Elementwise, Pure, AllShapesMatch<["operand", "result"]>,
+  DeclareOpInterfaceMethods<CastOpInterface>]> {
+  let summary = "Cast vector elements to another data type";
+  let description = [{
+    Type conversion inside a vector chunk. Mirrors `asctile.cast` on local tensors
+    and `AscendC::Reg::Cast` on a single register vector; the source and result
+    vectors have the same shape but may differ in element type.
+  }];
+  let arguments = (ins AnyVector:$operand, AscTile_RoundModeAttr:$roundMode);
+  let results = (outs AnyVector:$result);
+  let assemblyFormat = "$roundMode $operand attr-dict `:` type($operand) `to` type($result)";
+}
+
 class AscVF2_VecScalarOp<string mnemonic, string opSummary>
     : AscVF2_Op<mnemonic, [Pure, AllTypesMatch<["base", "result"]>, AllElementTypesMatch<["base", "value"]>]> {
   let summary = opSummary;

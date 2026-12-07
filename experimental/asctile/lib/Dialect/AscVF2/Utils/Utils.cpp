@@ -157,9 +157,47 @@ bool isSupportedElementwiseOperation(Operation* op)
             arith::MinSIOp, arith::AndIOp, arith::OrIOp, arith::NegFOp, math::AbsFOp, math::AbsIOp, math::ExpOp,
             math::LogOp, math::SqrtOp, asctile::ArangeOp, asctile::AddSOp, asctile::SubSOp, asctile::MulSOp,
             asctile::DivSOp, asctile::MinSOp, asctile::MaxSOp, asctile::ShLSOp, asctile::ShRSOp, asctile::LeakyReluOp,
-            asctile::ReluOp, asctile::BitwiseNotOp, asctile::FusedAbsSubOp, asctile::FusedExpSubOp>(
+            asctile::ReluOp, asctile::BitwiseNotOp, asctile::CastOp, asctile::FusedAbsSubOp, asctile::FusedExpSubOp>(
             [](auto) { return true; })
         .Default([](auto) { return false; });
+}
+
+Operation* getMaskedOperation(vector::MaskOp maskOp)
+{
+    Block* block = maskOp.getMaskBlock();
+    if (block->getOperations().size() <= 1)
+        return nullptr;
+    return &block->front();
+}
+
+FailureOr<unsigned> getCastSlotSize(CastOp castOp)
+{
+    FailureOr<unsigned> srcSize =
+        getElementSizeInBytes(cast<VectorType>(castOp.getOperand().getType()).getElementType());
+    FailureOr<unsigned> dstSize =
+        getElementSizeInBytes(cast<VectorType>(castOp.getResult().getType()).getElementType());
+    if (failed(srcSize) || failed(dstSize))
+        return failure();
+    return std::max(*srcSize, *dstSize);
+}
+
+bool isSupportedCastTypePair(Type srcType, Type dstType)
+{
+    if (srcType == dstType)
+        return false;
+    if (dstType.isF16())
+        return srcType.isF32() || srcType.isBF16() || srcType.isInteger(8) || srcType.isInteger(16);
+    if (dstType.isF32())
+        return srcType.isF16() || srcType.isBF16() || srcType.isInteger(16) || srcType.isInteger(32);
+    if (dstType.isBF16())
+        return srcType.isF32() || srcType.isF16();
+    if (dstType.isInteger(8))
+        return srcType.isF16();
+    if (dstType.isInteger(16))
+        return srcType.isF32() || srcType.isF16() || srcType.isInteger(8) || srcType.isInteger(32);
+    if (dstType.isInteger(32))
+        return srcType.isF32() || srcType.isF16() || srcType.isBF16() || srcType.isInteger(16);
+    return false;
 }
 
 bool isVectorizableGroupOperation(Operation* op)
@@ -177,6 +215,13 @@ bool isVectorizableGroupOperation(Operation* op)
     auto resultType = dyn_cast<asctile::LocalTensorType>(op->getResult(0).getType());
     if (!resultType || resultType.getLoc() != asctile::TensorLocation::UB)
         return false;
+    if (auto castOp = dyn_cast<asctile::CastOp>(op)) {
+        auto inputType = dyn_cast<asctile::LocalTensorType>(castOp.getIn().getType());
+        if (!inputType || inputType.getLoc() != asctile::TensorLocation::UB || !inputType.hasStaticShape() ||
+            inputType.getRank() == 0 || inputType.getShape() != resultType.getShape())
+            return false;
+        return isSupportedCastTypePair(inputType.getElementType(), resultType.getElementType());
+    }
     return llvm::all_of(op->getOperands(), [&](Value operand) {
         if (auto operandType = dyn_cast<asctile::LocalTensorType>(operand.getType()))
             return operandType == resultType;

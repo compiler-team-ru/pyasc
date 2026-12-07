@@ -86,3 +86,11 @@ func.func @reject_arange_result_rank(%arg0: f32) -> vector<4x4xf32> {
   %result = ascvf2.arange %arg0 : f32 to vector<4x4xf32>
   return %result : vector<4x4xf32>
 }
+
+// -----
+
+func.func @reject_cast_shape_mismatch(%arg0: vector<8xf16>) -> vector<16xf32> {
+  // expected-error@+1 {{'ascvf2.cast' op failed to verify that all of {operand, result} have same shape}}
+  %0 = ascvf2.cast <noround> %arg0 : vector<8xf16> to vector<16xf32>
+  return %0 : vector<16xf32>
+}
