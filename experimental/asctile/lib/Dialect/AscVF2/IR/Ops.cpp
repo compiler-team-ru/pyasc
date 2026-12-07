@@ -97,12 +97,12 @@ bool hasSameOffset(Value lhs, Value rhs)
     return false;
 }
 
-std::optional<Interval> getInterval(VFGroupOp groupOp, Value value, DominanceInfo& di)
+std::optional<Interval> getInterval(VFGroupOp groupOp, Value value, Value opnd, DominanceInfo& di)
 {
     auto users = getUsersInside(groupOp, value, di);
-    if (llvm::is_contained(groupOp.getInputTensors(), value))
+    if (llvm::is_contained(groupOp.getInputTensors(), opnd))
         users.emplace_back(groupOp);
-    if (llvm::is_contained(groupOp.getOutputTensors(), value))
+    if (llvm::is_contained(groupOp.getOutputTensors(), opnd))
         users.emplace_back(groupOp.getBody()->getTerminator());
     llvm::stable_sort(users, [&](Operation* lhs, Operation* rhs) { return ascendc::opPrecedes(lhs, rhs, di); });
     if (users.empty())
@@ -135,8 +135,8 @@ bool VFGroupOp::canReuse(OpOperand& lhsOpnd, OpOperand& rhsOpnd)
     Value lhs = lhsOp.getResult();
     Value rhs = rhsOp.getResult();
     DominanceInfo di;
-    auto lhsInfo = getInterval(groupOp, lhs, di);
-    auto rhsInfo = getInterval(groupOp, rhs, di);
+    auto lhsInfo = getInterval(groupOp, lhs, lhsOpnd.get(), di);
+    auto rhsInfo = getInterval(groupOp, rhs, rhsOpnd.get(), di);
     if (!lhsInfo || !rhsInfo)
         return true;
     if (intersect(lhsInfo.value(), rhsInfo.value(), di))
