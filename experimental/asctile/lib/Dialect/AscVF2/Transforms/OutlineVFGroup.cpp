@@ -89,7 +89,8 @@ LogicalResult outlineOperations(
     auto functionType = FunctionType::get(
         lastOp->getContext(), ValueRange(inputs.getArrayRef()).getTypes(), ValueRange(outputs).getTypes());
     OpBuilder moduleBuilder(module.getBody(), module.getBody()->end());
-    auto vectorFunction = moduleBuilder.create<func::FuncOp>(lastOp->getLoc(), functionName, functionType);
+    auto loc = moduleBuilder.getUnknownLoc();
+    auto vectorFunction = moduleBuilder.create<func::FuncOp>(loc, functionName, functionType);
     vectorFunction.setPrivate();
     vectorFunction->setAttr(ascvf2::vectorFuncAttr, UnitAttr::get(lastOp->getContext()));
 
@@ -112,16 +113,15 @@ LogicalResult outlineOperations(
     SmallVector<Value> returnValues;
     for (Value output : outputs)
         returnValues.push_back(mapping.lookup(output));
-    functionBuilder.create<func::ReturnOp>(lastOp->getLoc(), returnValues);
+    functionBuilder.create<func::ReturnOp>(loc, returnValues);
 
     OpBuilder builder(lastOp);
-    auto groupOp =
-        builder.create<ascvf2::VFGroupOp>(lastOp->getLoc(), resultTypes, ValueRange{}, ValueRange{}, ValueRange{});
+    auto groupOp = builder.create<ascvf2::VFGroupOp>(loc, resultTypes, ValueRange{}, ValueRange{}, ValueRange{});
     Block& groupBlock = groupOp.getRegion().emplaceBlock();
     builder.setInsertionPointToEnd(&groupBlock);
-    auto callOp = builder.create<func::CallOp>(lastOp->getLoc(), vectorFunction, inputs.getArrayRef());
+    auto callOp = builder.create<func::CallOp>(loc, vectorFunction, inputs.getArrayRef());
 
-    builder.create<ascvf2::YieldOp>(lastOp->getLoc(), callOp.getResults());
+    builder.create<ascvf2::YieldOp>(loc, callOp.getResults());
 
     for (auto [index, output] : llvm::enumerate(outputs)) {
         output.replaceUsesWithIf(
