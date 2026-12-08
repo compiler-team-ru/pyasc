@@ -16,8 +16,7 @@ include "mlir/Pass/PassBase.td"
 def Bufferize : Pass<"ascbuf-bufferize", "func::FuncOp"> {
   let summary = "Convert AscBuf tensor-semantics operations and tensor constants to memref semantics";
   let constructor = "mlir::ascbuf::createBufferizePass()";
-  let dependentDialects = ["arith::ArithDialect", "ascbuf::AscBufDialect", "memref::MemRefDialect",
-                           "tensor::TensorDialect"];
+  let dependentDialects = ["ascbuf::AscBufDialect", "memref::MemRefDialect"];
   let description = [{
     Converts operations implementing `ascbuf::BufferOp` from pure tensor semantics to pure buffer semantics. Input,
     output, and temporary operands are remapped to their memref representations, and the operations become
@@ -33,7 +32,7 @@ def Bufferize : Pass<"ascbuf-bufferize", "func::FuncOp"> {
 def TileToBuf : Pass<"ascbuf-tile-to-buf", "func::FuncOp"> {
   let summary = "Convert supported elementwise tile operations to destination-passing AscBuf operations";
   let constructor = "mlir::ascbuf::createTileToBufPass()";
-  let dependentDialects = ["ascbuf::AscBufDialect", "tensor::TensorDialect"];
+  let dependentDialects = ["arith::ArithDialect", "ascbuf::AscBufDialect", "bufferization::BufferizationDialect"];
   let description = [{
     Converts supported `arith` and `math` elementwise operations with AscTile local or global tensor results into
     `ascbuf.elementwise`. A `tensor.empty` is created for each result and supplied as the destination, while the

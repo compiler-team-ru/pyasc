@@ -13,9 +13,9 @@
 #include "asctile/Dialect/AscTile/IR/AscTile.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Bufferization/IR/Bufferization.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/Math/IR/Math.h"
-#include "mlir/Dialect/Tensor/IR/Tensor.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/OpDefinition.h"
 #include "mlir/IR/ValueRange.h"
@@ -34,15 +34,23 @@ using namespace mlir;
 
 namespace {
 
+Value allocTensor(OpBuilder& builder, Value base)
+{
+    auto type = cast<asctile::LocalTensorType>(base.getType());
+    return builder.create<bufferization::AllocTensorOp>(
+        base.getLoc(), type, /*dynamicSizes*/ ValueRange{}, /*copy*/ Value{},
+        builder.getAttr<asctile::TensorLocationAttr>(type.getLoc()));
+}
+
 struct ConvertLoad : OpConversionPattern<asctile::LoadOp> {
     using OpConversionPattern::OpConversionPattern;
 
     LogicalResult matchAndRewrite(
         asctile::LoadOp op, asctile::LoadOp::Adaptor, ConversionPatternRewriter& rewriter) const override
     {
-        auto empty = rewriter.create<tensor::EmptyOp>(op.getLoc(), op.getType(), ValueRange{});
+        auto output = allocTensor(rewriter, op);
         rewriter.replaceOpWithNewOp<ascbuf::CopyOp>(
-            op, op.getType(), op.getBase(), op.getOffsets(), empty, ValueRange{});
+            op, op.getType(), op.getBase(), op.getOffsets(), output, ValueRange{});
         return success();
     }
 };
@@ -66,9 +74,9 @@ struct ConvertCopy : OpConversionPattern<asctile::CopyOp> {
     LogicalResult matchAndRewrite(
         asctile::CopyOp op, asctile::CopyOp::Adaptor, ConversionPatternRewriter& rewriter) const override
     {
-        auto empty = rewriter.create<tensor::EmptyOp>(op.getLoc(), op.getType(), ValueRange{});
+        auto output = allocTensor(rewriter, op);
         rewriter.replaceOpWithNewOp<ascbuf::CopyOp>(
-            op, op.getType(), op.getBase(), op.getOffsets(), empty, ValueRange{});
+            op, op.getType(), op.getBase(), op.getOffsets(), output, ValueRange{});
         return success();
     }
 };
@@ -115,14 +123,33 @@ struct ConvertElementwise : OpTraitConversionPattern<OpTrait::Elementwise> {
     {
         SmallVector<Value> outputs;
         for (auto result : op->getResults()) {
-            auto empty = rewriter.create<tensor::EmptyOp>(result.getLoc(), result.getType(), ValueRange{});
-            outputs.push_back(empty);
+            auto output = allocTensor(rewriter, result);
+            outputs.push_back(output);
         }
         auto kind = getElementwiseKind(op);
         if (!kind)
             return rewriter.notifyMatchFailure(op, "is not bufferizable elementwise operation");
         rewriter.replaceOpWithNewOp<ascbuf::ElementwiseOp>(
             op, op->getResultTypes(), *kind, op->getOperands(), outputs, ValueRange{});
+        return success();
+    }
+};
+
+struct ConvertSplatConstant : OpConversionPattern<arith::ConstantOp> {
+    using OpConversionPattern::OpConversionPattern;
+
+    LogicalResult matchAndRewrite(
+        arith::ConstantOp op, arith::ConstantOp::Adaptor, ConversionPatternRewriter& rewriter) const override
+    {
+        auto dense = dyn_cast<DenseElementsAttr>(op.getValue());
+        if (!dense || !dense.isSplat())
+            return op.emitOpError("is not splat and cannot be converted to a bufferizable form");
+        Location loc = op.getLoc();
+        Value scalar = rewriter.create<arith::ConstantOp>(loc, dense.getSplatValue<TypedAttr>());
+        auto type = cast<asctile::LocalTensorType>(op.getType());
+        auto output = rewriter.create<bufferization::AllocTensorOp>(
+            loc, type, ValueRange{}, Value{}, rewriter.getAttr<asctile::TensorLocationAttr>(type.getLoc()));
+        rewriter.replaceOpWithNewOp<ascbuf::FillOp>(op, type, output, scalar);
         return success();
     }
 };
@@ -135,13 +162,15 @@ struct TileToBufPass : public ascbuf::impl::TileToBufBase<TileToBufPass> {
         ConversionTarget target(*context);
         // Tensor values are not remapped -> no type converter needed
         target.addLegalDialect<ascbuf::AscBufDialect>();
+        target.addDynamicallyLegalOp<arith::ConstantOp>(
+            [](arith::ConstantOp op) { return !isa<asctile::LocalTensorType>(op.getType()); });
         target.markUnknownOpDynamicallyLegal([](Operation* op) {
             return !op->hasTrait<OpTrait::Elementwise>() || llvm::none_of(op->getResultTypes(), [](Type t) {
                 return isa<asctile::LocalTensorType, asctile::GlobalTensorType>(t);
             }) || !ConvertElementwise::getElementwiseKind(op);
         });
         RewritePatternSet patterns(context);
-        patterns.add<ConvertElementwise>(context); // TODO: ConvertLoad, ConvertStore, ConvertCopy
+        patterns.add<ConvertElementwise, ConvertSplatConstant>(context); // TODO: ConvertLoad, ConvertStore, ConvertCopy
         if (applyFullConversion(funcOp, target, std::move(patterns)).failed())
             signalPassFailure();
     }

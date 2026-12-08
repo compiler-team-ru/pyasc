@@ -12,10 +12,9 @@
 #include "asctile/Dialect/AscBuf/Transforms/Passes.h"
 #include "asctile/Dialect/AscTile/IR/AscTile.h"
 
-#include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Bufferization/IR/Bufferization.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
-#include "mlir/Dialect/Tensor/IR/Tensor.h"
 #include "mlir/IR/BuiltinAttributes.h"
 #include "mlir/IR/BuiltinTypes.h"
 #include "mlir/IR/TypeRange.h"
@@ -58,13 +57,15 @@ struct ConvertBufferizableOp : OpInterfaceConversionPattern<ascbuf::BufferOp> {
     }
 };
 
-struct ConvertEmptyTensor : OpConversionPattern<tensor::EmptyOp> {
+struct ConvertAllocTensor : OpConversionPattern<bufferization::AllocTensorOp> {
     using OpConversionPattern::OpConversionPattern;
 
     LogicalResult matchAndRewrite(
-        tensor::EmptyOp op, tensor::EmptyOp::Adaptor, ConversionPatternRewriter& rewriter) const override
+        bufferization::AllocTensorOp op, bufferization::AllocTensorOp::Adaptor,
+        ConversionPatternRewriter& rewriter) const override
     {
         auto type = typeConverter->convertType<MemRefType>(op.getType());
+        // TODO: assert type.getMemorySpace() == op.getMemorySpaceAttr()
         rewriter.replaceOpWithNewOp<memref::AllocaOp>(op, type);
         return success();
     }
@@ -78,46 +79,6 @@ struct ConvertGlobalTensor : OpConversionPattern<asctile::TensorOp> {
     {
         auto type = typeConverter->convertType<MemRefType>(op.getType());
         rewriter.replaceOpWithNewOp<ascbuf::GlobalBufferOp>(op, type, op.getBase(), op.getSizes());
-        return success();
-    }
-};
-
-struct ConvertSplatConstant : OpConversionPattern<arith::ConstantOp> {
-    using OpConversionPattern::OpConversionPattern;
-
-    LogicalResult matchAndRewrite(
-        arith::ConstantOp op, arith::ConstantOp::Adaptor, ConversionPatternRewriter& rewriter) const override
-    {
-        auto dense = dyn_cast<DenseElementsAttr>(op.getValue());
-        auto type = op.getType();
-        if (!dense || !dense.isSplat() || !isa<asctile::LocalTensorType, asctile::GlobalTensorType>(type))
-            return failure();
-        Location loc = op.getLoc();
-        Value scalar = rewriter.create<arith::ConstantOp>(loc, dense.getSplatValue<TypedAttr>());
-        auto empty = rewriter.create<tensor::EmptyOp>(loc, type, ValueRange{});
-        rewriter.replaceOpWithNewOp<ascbuf::FillOp>(op, type, empty, scalar);
-        return success();
-    }
-};
-
-struct ConvertDenseConstant : OpConversionPattern<arith::ConstantOp> {
-    using OpConversionPattern::OpConversionPattern;
-
-    LogicalResult matchAndRewrite(
-        arith::ConstantOp op, arith::ConstantOp::Adaptor, ConversionPatternRewriter& rewriter) const override
-    {
-        auto dense = dyn_cast<DenseElementsAttr>(op.getValue());
-        auto type = op.getType();
-        if (!dense || dense.isSplat() || !isa<asctile::LocalTensorType, asctile::GlobalTensorType>(type))
-            return failure();
-        Value buffer = rewriter.create<memref::AllocaOp>(op.getLoc(), typeConverter->convertType<MemRefType>(type));
-        for (auto [i, value] : llvm::enumerate(dense.getValues<TypedAttr>())) {
-            Location uloc = rewriter.getUnknownLoc();
-            Value cst = rewriter.create<arith::ConstantOp>(uloc, value);
-            Value idx = rewriter.create<arith::ConstantIndexOp>(uloc, i);
-            rewriter.create<memref::StoreOp>(uloc, cst, buffer, ValueRange{idx});
-        }
-        rewriter.replaceOp(op, buffer);
         return success();
     }
 };
@@ -142,17 +103,13 @@ struct BufferizePass : public ascbuf::impl::BufferizeBase<BufferizePass> {
         typeConverter.addTargetMaterialization(materialize);
         MLIRContext* context = &getContext();
         ConversionTarget target(*context);
-        target.addIllegalOp<tensor::EmptyOp>();
-        target.addDynamicallyLegalOp<arith::ConstantOp>([](arith::ConstantOp op) {
-            return !isa<asctile::LocalTensorType, asctile::GlobalTensorType>(op.getType());
-        });
+        target.addIllegalOp<bufferization::AllocTensorOp>();
         target.markUnknownOpDynamicallyLegal([](Operation* op) {
             auto dps = dyn_cast<ascbuf::BufferOp>(op);
             return !dps || dps.hasPureBufferSemantics();
         });
         RewritePatternSet patterns(context);
-        patterns.add<ConvertBufferizableOp, ConvertEmptyTensor, ConvertSplatConstant, ConvertDenseConstant>(
-            typeConverter, context); // TODO: ConvertGlobalTensor
+        patterns.add<ConvertBufferizableOp, ConvertAllocTensor>(typeConverter, context); // TODO: ConvertGlobalTensor
         if (applyFullConversion(funcOp, target, std::move(patterns)).failed())
             signalPassFailure();
     }
