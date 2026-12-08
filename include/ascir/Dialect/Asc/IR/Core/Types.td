@@ -78,6 +78,15 @@ def AscendC_Mask : AscendC_Type<"Mask", "mask"> {
 
 def AscendC_MaskReg : AscendC_Type<"MaskReg", "mask_reg"> {
   let description = "Represents AscendC::Reg::MaskReg";
+  let parameters = (ins OptionalParameter<"Type">:$elementType);
+  let builders = [
+    TypeBuilder<(ins), "return $_get($_ctxt);">,
+    TypeBuilderWithInferredContext<(ins "Type":$elementType), [{
+      assert(elementType && "either pass non-null type or context");
+      return $_get(elementType.getContext(), elementType);
+    }]>,
+  ];
+  let assemblyFormat = "(`<` $elementType^ `>`)?";
 }
 
 def AscendC_Matmul : AscendC_Type<"Matmul", "matmul"> {

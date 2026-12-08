@@ -65,10 +65,18 @@ func.func @reject_reduce_dimension(%arg0: vector<4xf32>) -> vector<1xf32> {
 
 // -----
 
-func.func @reject_simple_mask_both_counts(%arg0: index) -> !ascendc.mask_reg {
-  // expected-error@+1 {{cannot specify both static and dynamic count}}
-  %mask = ascvf2.simple_mask_reg f32 static 4 dynamic %arg0 : !ascendc.mask_reg
+func.func @reject_mask_reg_no_element_type(%arg0: index) -> !ascendc.mask_reg {
+  // expected-error@+1 {{must have element type}}
+  %mask = ascvf2.simple_mask_reg static 4 : !ascendc.mask_reg
   return %mask : !ascendc.mask_reg
+}
+
+// -----
+
+func.func @reject_simple_mask_both_counts(%arg0: index) -> !ascendc.mask_reg<f32> {
+  // expected-error@+1 {{cannot specify both static and dynamic count}}
+  %mask = ascvf2.simple_mask_reg static 4 dynamic %arg0 : !ascendc.mask_reg<f32>
+  return %mask : !ascendc.mask_reg<f32>
 }
 
 // -----

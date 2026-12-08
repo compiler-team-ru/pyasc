@@ -250,8 +250,12 @@ LogicalResult ReduceOp::verify()
     return success();
 }
 
+Type SimpleMaskRegOp::getElementType() { return getType().getElementType(); }
+
 LogicalResult SimpleMaskRegOp::verify()
 {
+    if (!getElementType())
+        return emitOpError("must have element type in its result mask register type");
     if (getCountAttr() && getDynamicCount())
         return emitOpError("cannot specify both static and dynamic count");
     if (!getCountAttr() && !getDynamicCount())

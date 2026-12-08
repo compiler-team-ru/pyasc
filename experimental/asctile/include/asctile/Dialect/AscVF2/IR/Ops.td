@@ -107,12 +107,23 @@ def SimpleMaskRegOp : AscVF2_Op<"simple_mask_reg", [Pure]> {
   let summary = "Ephemeral register mask before AscendC materialization";
   let description = [{
     Represents a one-dimensional register mask before choosing its final AscendC materialization. The element type is
-    carried explicitly, and the mask count is either a static index attribute or a dynamic index operand; exactly one
+    carried in the result, and the mask count is either a static index attribute or a dynamic index operand; exactly one
     form is present.
   }];
-  let arguments = (ins TypeAttr:$elementType, OptionalAttr<IndexAttr>:$count, Optional<Index>:$dynamicCount);
-  let results = (outs AnyType:$result);
-  let assemblyFormat = "$elementType (`static` $count^)? (`dynamic` $dynamicCount^)? `:` type($result) attr-dict";
+  let arguments = (ins OptionalAttr<IndexAttr>:$count, Optional<Index>:$dynamicCount);
+  let results = (outs AscendC_MaskReg:$result);
+  let builders = [
+    OpBuilder<(ins "Type":$result, "IntegerAttr":$count), [{
+      build($_builder, $_state, result, count, Value{});
+    }]>,
+    OpBuilder<(ins "Type":$result, "Value":$count), [{
+      build($_builder, $_state, result, IntegerAttr{}, count);
+    }]>,
+  ];
+  let assemblyFormat = "(`static` $count^)? (`dynamic` $dynamicCount^)? attr-dict `:` qualified(type($result))";
+  let extraClassDeclaration = [{
+    Type getElementType();
+  }];
   let hasVerifier = 1;
 }
 

@@ -16,7 +16,7 @@ include "mlir/IR/OpBase.td"
 def AscVF2_Dialect : Dialect {
   let name = "ascvf2";
   let summary = "vf fusion";
-  let dependentDialects = ["asctile::AscTileDialect"];
+  let dependentDialects = ["ascendc::AscendCDialect", "asctile::AscTileDialect"];
 
   let cppNamespace = "::mlir::ascvf2";
 

@@ -167,7 +167,7 @@ def UpdateMaskOp : RegOp<"update_mask", "UpdateMask"> {
   let arguments = (ins Arg<AnyRankedOrUnrankedMemRef, "counter", [MemWrite, MemRead]>:$count, TypeAttr:$type);
   let results = (outs AscendC_MaskReg:$maskReg);
   let assemblyFormat = [{
-    $type `,` $count attr-dict `:` type($count)
+    $type `,` $count attr-dict `:` type($count) `,` qualified(type($maskReg))
   }];
 }
 
@@ -193,7 +193,7 @@ def LocalMemBarOp : RegOp<"local_mem_bar", "LocalMemBar"> {
 def MaskRegOp : RegOp<"mask_reg", "MaskReg", [AscFunc]> {
   let summary = "Create RegTensor";
   let results = (outs AscendC_MaskReg:$result);
-  let assemblyFormat = "attr-dict `:` type($result)";
+  let assemblyFormat = "attr-dict `:` qualified(type($result))";
 }
 
 def CreateMaskOp : RegOp<"create_mask", "CreateMask", [Pure]> {
@@ -201,7 +201,7 @@ def CreateMaskOp : RegOp<"create_mask", "CreateMask", [Pure]> {
   let arguments = (ins TypeAttr:$dtype, AscendC_MaskPattern:$mask);
   let results = (outs AscendC_MaskReg:$result);
   let assemblyFormat = [{
-    $dtype `,` $mask attr-dict `:` type($result)
+    $dtype `,` $mask attr-dict `:` qualified(type($result))
   }];
 }
 

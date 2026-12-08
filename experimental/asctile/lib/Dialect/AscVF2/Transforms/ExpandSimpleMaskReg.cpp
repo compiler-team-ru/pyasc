@@ -64,9 +64,6 @@ struct ExpandSimpleMaskReg : public OpRewritePattern<ascvf2::SimpleMaskRegOp> {
 
     LogicalResult matchAndRewrite(ascvf2::SimpleMaskRegOp op, PatternRewriter& rewriter) const override
     {
-        if (!isa<ascendc::MaskRegType>(op.getResult().getType()))
-            return failure();
-
         Type elementType = op.getElementType();
         FailureOr<unsigned> hardwareWidth = ascvf2::getVFVectorWidth(op, elementType);
         if (failed(hardwareWidth))

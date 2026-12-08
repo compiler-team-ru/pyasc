@@ -25,9 +25,9 @@
 #include "mlir/Dialect/SCF/Transforms/Patterns.h"
 #include "mlir/Dialect/Vector/IR/VectorOps.h"
 #include "mlir/Transforms/DialectConversion.h"
+#include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 #include "llvm/ADT/TypeSwitch.h"
 
-#include <climits>
 #include <optional>
 #include <utility>
 
@@ -124,8 +124,8 @@ FailureOr<Value> createFullMask(ConversionPatternRewriter& rewriter, Operation* 
 
     return rewriter
         .create<ascvf2::SimpleMaskRegOp>(
-            operation->getLoc(), ascendc::MaskRegType::get(rewriter.getContext()),
-            TypeAttr::get(vectorType.getElementType()), rewriter.getIndexAttr(vectorType.getDimSize(0)), Value{})
+            operation->getLoc(), ascendc::MaskRegType::get(vectorType.getElementType()),
+            rewriter.getIndexAttr(vectorType.getDimSize(0)))
         .getResult();
 }
 
@@ -623,8 +623,7 @@ struct ConvertCreateMask : public OpConversionPattern<vector::CreateMaskOp> {
             return failure();
 
         Value mask = rewriter.create<ascvf2::SimpleMaskRegOp>(
-            op.getLoc(), ascendc::MaskRegType::get(getContext()), TypeAttr::get(*elementType), IntegerAttr{},
-            adaptor.getOperands().front());
+            op.getLoc(), ascendc::MaskRegType::get(*elementType), adaptor.getOperands().front());
         rewriter.replaceOp(op, mask);
         return success();
     }
@@ -651,8 +650,7 @@ struct ConvertConstantMask : public OpConversionPattern<vector::ConstantMaskOp> 
 #endif
         auto elementType = inferMaskElementType(op.getResult());
         Value mask = rewriter.create<ascvf2::SimpleMaskRegOp>(
-            op.getLoc(), ascendc::MaskRegType::get(getContext()), TypeAttr::get(*elementType),
-            rewriter.getIndexAttr(count), Value{});
+            op.getLoc(), ascendc::MaskRegType::get(*elementType), rewriter.getIndexAttr(count));
         rewriter.replaceOp(op, mask);
         return success();
     }
@@ -1048,11 +1046,8 @@ struct ConvertCompare : public ConvertMaskedOp<SourceOp> {
         if (failed(hardwareWidth) || vectorType.getDimSize(0) > *hardwareWidth)
             return failure();
 
-        Value mask = rewriter
-                         .create<ascvf2::SimpleMaskRegOp>(
-                             maskedOp.getLoc(), ascendc::MaskRegType::get(rewriter.getContext()),
-                             TypeAttr::get(sourceType), rewriter.getIndexAttr(vectorType.getDimSize(0)), Value{})
-                         .getResult();
+        Value mask = rewriter.create<ascvf2::SimpleMaskRegOp>(
+            maskedOp.getLoc(), ascendc::MaskRegType::get(sourceType), rewriter.getIndexAttr(vectorType.getDimSize(0)));
         if (!isa<ascendc::RegTensorType>(source1.getType())) {
             Value duplicate = createRegTensor(rewriter, maskedOp.getLoc(), sourceType);
             rewriter.create<ascendc::DuplicateScalarRegOp>(maskedOp.getLoc(), duplicate, source1);
@@ -1169,6 +1164,23 @@ struct ConvertVectorConstant : public OpConversionPattern<arith::ConstantOp> {
     }
 };
 
+struct ResolveMaskRegType : public OpRewritePattern<UnrealizedConversionCastOp> {
+    using OpRewritePattern::OpRewritePattern;
+
+    LogicalResult matchAndRewrite(UnrealizedConversionCastOp op, PatternRewriter& rewriter) const override
+    {
+        if (op->getNumOperands() != 1 || op->getNumResults() != 1)
+            return failure();
+        auto input = dyn_cast<ascendc::MaskRegType>(op.getOperand(0).getType());
+        auto output = dyn_cast<ascendc::MaskRegType>(op.getType(0));
+        if (!input || !output || !input.getElementType() || output.getElementType())
+            return failure();
+        rewriter.replaceOpUsesWithIf(
+            op, op.getOperand(0), [](OpOperand& opnd) { return isa<ascendc::RegOp>(opnd.getOwner()); });
+        return success();
+    }
+};
+
 bool isSupportedMaskedMathOperation(Operation* op)
 {
     return isa<math::AbsFOp, math::AbsIOp, math::ExpOp, math::LogOp, math::SqrtOp>(op);
@@ -1180,9 +1192,9 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
         func::FuncOp func = getOperation();
         if (!func->getAttr(ascvf2::vectorFuncAttr))
             return;
-
         ascvf2::RegTypeConverter typeConverter;
-        ConversionTarget target(getContext());
+        MLIRContext* context = &getContext();
+        ConversionTarget target(*context);
         target.addLegalDialect<
             ascendc::AscendCDialect, arith::ArithDialect, math::MathDialect, emitasc::EmitAscDialect>();
         target.addDynamicallyLegalOp<
@@ -1232,9 +1244,8 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
             [](vector::BroadcastOp op) { return !isSupportedVectorBroadcast(op); });
         target.addDynamicallyLegalOp<arith::ConstantOp>(
             [](arith::ConstantOp op) { return !isSupportedVectorConstant(op); });
-
-        RewritePatternSet patterns(&getContext());
-        patterns.add<ConvertReduce>(typeConverter, &getContext(), PatternBenefit(ReductionPatterns));
+        RewritePatternSet patterns(context);
+        patterns.add<ConvertReduce>(typeConverter, context, PatternBenefit(ReductionPatterns));
         patterns.add<
             ConvertVecScalarDupOp<ascvf2::AddSOp, ascendc::AddRegOp>,
             ConvertVecScalarDupOp<ascvf2::SubSOp, ascendc::SubRegOp>,
@@ -1262,20 +1273,16 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
             ConvertBinaryOp<arith::OrIOp, ascendc::OrRegOp>, ConvertUnaryOp<arith::NegFOp, ascendc::NegRegOp>,
             ConvertUnaryOp<math::AbsFOp, ascendc::AbsRegOp>, ConvertUnaryOp<math::AbsIOp, ascendc::AbsRegOp>,
             ConvertUnaryOp<math::ExpOp, ascendc::ExpRegOp>, ConvertUnaryOp<math::LogOp, ascendc::LnRegOp>,
-            ConvertUnaryOp<math::SqrtOp, ascendc::SqrtRegOp>>(
-            typeConverter, &getContext(), PatternBenefit(AnyPatterns));
+            ConvertUnaryOp<math::SqrtOp, ascendc::SqrtRegOp>>(typeConverter, context, PatternBenefit(AnyPatterns));
         scf::populateSCFStructuralTypeConversionsAndLegality(typeConverter, patterns, target);
-        if (failed(applyPartialConversion(getOperation(), target, std::move(patterns)))) {
+        if (applyPartialConversion(func, target, std::move(patterns)).failed()) {
             signalPassFailure();
             return;
         }
-        SmallVector<Operation*, 16> deadReinterprets;
-        func.walk([&](memref::ReinterpretCastOp reinterpret) {
-            if (reinterpret->use_empty())
-                deadReinterprets.push_back(reinterpret);
-        });
-        for (Operation* reinterpret : deadReinterprets)
-            reinterpret->erase();
+        RewritePatternSet postPatterns(context);
+        postPatterns.add<ResolveMaskRegType>(context);
+        if (applyPatternsAndFoldGreedily(func, std::move(postPatterns)).failed())
+            signalPassFailure();
     }
 };
 

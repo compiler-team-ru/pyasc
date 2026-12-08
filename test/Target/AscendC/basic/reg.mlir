@@ -107,7 +107,7 @@ func.func @emit_compare_scalar_reg(%dst: !ascendc.mask_reg, %src: !ascendc.reg_t
 // CHECK-NEXT:  return;
 // CHECK-NEXT:}
 func.func @emit_update_mask(%count: memref<?xi32>) {
-  %mask = ascendc.update_mask f32, %count : memref<?xi32>
+  %mask = ascendc.update_mask f32, %count : memref<?xi32>, !ascendc.mask_reg
   return
 }
 
