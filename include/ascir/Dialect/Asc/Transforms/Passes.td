@@ -116,6 +116,7 @@ def HoistTensorAllocation : Pass<"ascendc-hoist-tensor-allocation", "func::FuncO
 def InputOutputTensor : Pass<"ascendc-input-output-tensor", "func::FuncOp"> {
   let summary = "Mark tensors as input/output based on GM data copy direction and handle input-only to output copies";
   let constructor = "mlir::ascendc::createInputOutputTensorPass()";
+  let dependentDialects = ["emitasc::EmitAscDialect", "memref::MemRefDialect"];
   let description = [{
     Analyzes `DataCopyOp` to set `input`/`output` flags on `LocalTensorAutoOp`:
     - `gm_ubuf` direction → tensor is input (loaded from GM)

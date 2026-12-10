@@ -14,9 +14,11 @@
 #include "ascir/Dialect/Asc/Utils/Attributes.h"
 #include "ascir/Dialect/Asc/Utils/Constants.h"
 #include "ascir/Dialect/Asc/Utils/Utils.h"
+#include "ascir/Dialect/EmitAsc/IR/EmitAsc.h"
 #include "ascir/Dialect/Utils/ConstantOpBuilder.h"
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/ValueRange.h"
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
@@ -71,22 +73,26 @@ void createDataCopyIfNeeded(scf::ForOp forOp)
 {
     createResultDataCopy(forOp);
 
-    auto isUBTensor = [](Value val) {
+    auto tensorPos = [](Value val) {
         // Resolve through if_aiv/if_aic results, reinterpret_cast, subindex and outer loop iter args.
         auto tensor = ascendc::getAllocationRoot(val);
-        if (!tensor)
-            return false;
-        auto argPos = tensor.getPosition();
-        return argPos == ascendc::TPosition::VECCALC || argPos == ascendc::TPosition::VECIN ||
-               argPos == ascendc::TPosition::VECOUT;
+        return tensor ? tensor.getPosition() : ascendc::TPosition::MAX;
+    };
+    auto isUBPos = [](ascendc::TPosition pos) {
+        return pos == ascendc::TPosition::VECCALC || pos == ascendc::TPosition::VECIN ||
+               pos == ascendc::TPosition::VECOUT;
+    };
+    auto isL1Pos = [](ascendc::TPosition pos) {
+        return pos == ascendc::TPosition::A1 || pos == ascendc::TPosition::B1;
     };
 
     DominanceInfo di(forOp->template getParentOfType<func::FuncOp>());
 
-    SmallVector<OpOperand*, 4> operandsForCopy;
+    SmallVector<std::pair<OpOperand*, Operation*>, 4> ubTensorsForCopy;
+    SmallVector<ascendc::LocalTensorAutoOp, 4> l1TensorsForCopy;
     for (auto& operand : forOp.getInitArgsMutable()) {
-        Value operandVal = operand.get();
-        if (!isUBTensor(operandVal))
+        auto pos = tensorPos(operand.get());
+        if (!isUBPos(pos) && !isL1Pos(pos))
             continue;
         // Iter args re-assignment at yield may be emitted into shallow copy of local tensor objects as well.
         // Make a deep copy of yielded arg buffer before yield if corresponding iter arg is used after yielded value
@@ -108,15 +114,18 @@ void createDataCopyIfNeeded(scf::ForOp forOp)
                 }
             }
             if (needCopy) {
-                operandsForCopy.push_back(yieldOperand);
+                if (isL1Pos(pos))
+                    l1TensorsForCopy.push_back(yieldTensorDefOp);
+                else
+                    ubTensorsForCopy.push_back({yieldOperand, tensorWriteOp});
                 break;
             }
         }
     }
 
-    for (auto* operand : operandsForCopy) {
+    for (auto [operand, tensorWriteOp] : ubTensorsForCopy) {
         Operation* user = operand->getOwner();
-        Location loc = user->getLoc();
+        Location loc = tensorWriteOp->getLoc();
         OpBuilder builder(forOp.getBody()->getTerminator());
         ascir::ConstantOpBuilder consts(builder);
         auto type = cast<ascendc::BaseTensorType>(operand->get().getType());
@@ -128,6 +137,35 @@ void createDataCopyIfNeeded(scf::ForOp forOp)
         copyOp.setDirection(ascendc::TPosition::VECCALC, ascendc::TPosition::VECCALC);
         ascir::createOp<ascendc::YieldOp>(builder, loc);
         operand->set(dst);
+    }
+
+    // L1 has no L1->L1 data copy, so protect a carried L1 buffer by double-buffering: allocate two
+    // L1 buffers and select between them by iteration parity.
+    for (auto l1DefOp : l1TensorsForCopy) {
+        Location loc = l1DefOp->getLoc();
+        Type type = l1DefOp.getResult().getType();
+        auto pos = l1DefOp.getPosition();
+
+        OpBuilder builder(forOp);
+        ascir::ConstantOpBuilder consts(builder);
+        Value tensorIdVar = builder.create<emitasc::VariableOp>(loc, builder.getBoolAttr(true));
+
+        builder.setInsertionPointAfter(l1DefOp);
+        Value anotherl1Tensor =
+            ascir::createOp<TensorOp>(builder, loc, type, /*input*/ false, /*output*/ false, ValueRange{}, pos);
+        Value zero = consts.index(0);
+        Value loadTensorIdVal = builder.create<memref::LoadOp>(loc, tensorIdVar, zero);
+        auto ifOp = ascir::createOp<scf::IfOp>(builder, loc, TypeRange{type}, loadTensorIdVal, /*withElseRegion=*/true);
+        l1DefOp.getResult().replaceAllUsesWith(ifOp.getResult(0));
+
+        builder.setInsertionPointToStart(ifOp.thenBlock());
+        Value falseVal = consts.i1(false);
+        builder.create<memref::StoreOp>(loc, falseVal, tensorIdVar, zero);
+        ascir::createOp<scf::YieldOp>(builder, loc, ValueRange{l1DefOp.getResult()});
+        builder.setInsertionPointToStart(ifOp.elseBlock());
+        Value trueVal = consts.i1(true);
+        builder.create<memref::StoreOp>(loc, trueVal, tensorIdVar, zero);
+        ascir::createOp<scf::YieldOp>(builder, loc, ValueRange{anotherl1Tensor});
     }
 }
 

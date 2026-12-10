@@ -444,3 +444,43 @@ func.func @cross_aiv_iter_arg(%arg0: !ascendc.local_tensor<16xf32>) {
     }
     return
 }
+
+// CHECK-LABEL: func.func @scf_for_l1_iter_arg_double_buffer(%arg0: !ascendc.global_tensor<*xbf16>, %arg1: !ascendc.load_data_2d_params_v2) {
+// CHECK:         %0 = ascendc.local_tensor_auto a1() : <32x32xbf16>
+// CHECK-NEXT:    %1 = emitasc.variable true, memref<1xi1>
+// CHECK-NEXT:    %2 = scf.for %arg2 = %c0 to %c10 step %c1 iter_args(%arg3 = %0) -> (!ascendc.local_tensor<32x32xbf16>) {
+// CHECK-NEXT:      %3 = ascendc.local_tensor_auto a1() input : <32x32xbf16>
+// CHECK-NEXT:      %4 = ascendc.local_tensor_auto a1() : <32x32xbf16>
+// CHECK-NEXT:      %c0_0 = arith.constant 0 : index
+// CHECK-NEXT:      %5 = memref.load %1[%c0_0] : memref<1xi1>
+// CHECK-NEXT:      %6 = scf.if %5 -> (!ascendc.local_tensor<32x32xbf16>) {
+// CHECK-NEXT:        %false = arith.constant false
+// CHECK-NEXT:        memref.store %false, %1[%c0_0] : memref<1xi1>
+// CHECK-NEXT:        scf.yield %3 : !ascendc.local_tensor<32x32xbf16>
+// CHECK-NEXT:      } else {
+// CHECK-NEXT:        %true = arith.constant true
+// CHECK-NEXT:        memref.store %true, %1[%c0_0] : memref<1xi1>
+// CHECK-NEXT:        scf.yield %4 : !ascendc.local_tensor<32x32xbf16>
+// CHECK-NEXT:      }
+// CHECK-NEXT:      ascendc.data_copy_l2 %6, %arg0, %c1024_i64 {direction = #ascendc.copy_direction<gm, a1>} : !ascendc.local_tensor<32x32xbf16>, !ascendc.global_tensor<*xbf16>, i64
+// CHECK-NEXT:      %7 = ascendc.local_tensor_auto b2() input : <32x32xbf16>
+// CHECK-NEXT:      ascendc.load_data_l0_v2 %7, %arg3, %arg1 {direction = #ascendc.copy_direction<a1, b2>} : !ascendc.local_tensor<32x32xbf16>, !ascendc.local_tensor<32x32xbf16>, !ascendc.load_data_2d_params_v2
+// CHECK-NEXT:      scf.yield %6 : !ascendc.local_tensor<32x32xbf16>
+// CHECK-NEXT:    }
+// CHECK-NEXT:    return
+// CHECK-NEXT:  }
+func.func @scf_for_l1_iter_arg_double_buffer(%arg0: !ascendc.global_tensor<*xbf16>, %arg1: !ascendc.load_data_2d_params_v2) {
+    %c0 = arith.constant 0 : index
+    %c10 = arith.constant 10 : index
+    %c1 = arith.constant 1 : index
+    %c1024_i64 = arith.constant 1024 : i64
+    %init = ascendc.local_tensor_auto a1() : <32x32xbf16>
+    %r = scf.for %i = %c0 to %c10 step %c1 iter_args(%v_old = %init) -> (!ascendc.local_tensor<32x32xbf16>) {
+        %v_new = ascendc.local_tensor_auto a1() : <32x32xbf16>
+        ascendc.data_copy_l2 %v_new, %arg0, %c1024_i64 {direction = #ascendc.copy_direction<gm, a1>} : !ascendc.local_tensor<32x32xbf16>, !ascendc.global_tensor<*xbf16>, i64
+        %l0b = ascendc.local_tensor_auto b2() : <32x32xbf16>
+        ascendc.load_data_l0_v2 %l0b, %v_old, %arg1 {direction = #ascendc.copy_direction<a1, b2>} : !ascendc.local_tensor<32x32xbf16>, !ascendc.local_tensor<32x32xbf16>, !ascendc.load_data_2d_params_v2
+        scf.yield %v_new : !ascendc.local_tensor<32x32xbf16>
+    }
+    return
+}
