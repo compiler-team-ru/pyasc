@@ -444,6 +444,9 @@ void CodeEmitter::emitAddressSpace(ascendc::AddressSpace addressSpace)
         case ascendc::AddressSpace::fbuf:
             os << "__fbuf__ ";
             break;
+        case ascendc::AddressSpace::biasbuf:
+            os << "__biasbuf__ ";
+            break;
     }
 }
 

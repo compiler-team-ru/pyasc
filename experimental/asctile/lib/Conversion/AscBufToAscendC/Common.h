@@ -39,9 +39,12 @@ struct BufferTypeConverter : public TypeConverter {
         addConversion([](asctile::GlobalTensorType type) {
             return ascendc::GlobalTensorType::get(type.getShape(), type.getElementType());
         });
-        // Bufferize keeps the asctile encoding as the memory space of a bufferized tensor.
         addConversion([](MemRefType type) -> Type {
-            if (dyn_cast_if_present<asctile::LocalTensorAttr>(type.getMemorySpace())) {
+            auto attr = dyn_cast_if_present<IntegerAttr>(type.getMemorySpace());
+            using AS = ascendc::AddressSpace;
+            if (auto as = attr ? static_cast<AS>(attr.getValue().getSExtValue()) : AS::Default; as != AS::Default) {
+                if (as == AS::gm)
+                    return ascendc::GlobalTensorType::get(type.getShape(), type.getElementType());
                 return ascendc::LocalTensorType::get(type.getShape(), type.getElementType());
             }
             return type;

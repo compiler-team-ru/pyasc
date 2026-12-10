@@ -39,7 +39,7 @@ Value allocTensor(OpBuilder& builder, Value base)
     auto type = cast<asctile::LocalTensorType>(base.getType());
     return builder.create<bufferization::AllocTensorOp>(
         base.getLoc(), type, /*dynamicSizes*/ ValueRange{}, /*copy*/ Value{},
-        builder.getAttr<asctile::TensorLocationAttr>(type.getLoc()));
+        builder.getI64IntegerAttr(static_cast<int64_t>(type.getLoc())));
 }
 
 struct ConvertLoad : OpConversionPattern<asctile::LoadOp> {
@@ -148,7 +148,7 @@ struct ConvertSplatConstant : OpConversionPattern<arith::ConstantOp> {
         Value scalar = rewriter.create<arith::ConstantOp>(loc, dense.getSplatValue<TypedAttr>());
         auto type = cast<asctile::LocalTensorType>(op.getType());
         auto output = rewriter.create<bufferization::AllocTensorOp>(
-            loc, type, ValueRange{}, Value{}, rewriter.getAttr<asctile::TensorLocationAttr>(type.getLoc()));
+            loc, type, ValueRange{}, Value{}, rewriter.getI64IntegerAttr(static_cast<int64_t>(type.getLoc())));
         rewriter.replaceOpWithNewOp<ascbuf::FillOp>(op, type, output, scalar);
         return success();
     }

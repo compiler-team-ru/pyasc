@@ -9,29 +9,29 @@
 // RUN: asctile-opt -ascbuf-bufferize -canonicalize -cse %s | FileCheck %s
 
 // CHECK-LABEL: func.func @elementwise(%arg0: tensor<32xf32, #asctile.local<UB>>, %arg1: tensor<32xf32, #asctile.local<UB>>) -> tensor<32xf32, #asctile.local<UB>> {
-// CHECK-NEXT:  %0 = builtin.unrealized_conversion_cast %arg1 : tensor<32xf32, #asctile.local<UB>> to memref<32xf32, #asctile.local<UB>>
-// CHECK-NEXT:  %1 = builtin.unrealized_conversion_cast %arg0 : tensor<32xf32, #asctile.local<UB>> to memref<32xf32, #asctile.local<UB>>
-// CHECK-NEXT:  %alloca = memref.alloca() : memref<32xf32, #asctile.local<UB>>
-// CHECK-NEXT:  %2 = builtin.unrealized_conversion_cast %alloca : memref<32xf32, #asctile.local<UB>> to tensor<32xf32, #asctile.local<UB>>
-// CHECK-NEXT:  ascbuf.elementwise add ins(%1, %0 : memref<32xf32, #asctile.local<UB>>, memref<32xf32, #asctile.local<UB>>) outs(%alloca : memref<32xf32, #asctile.local<UB>>)
+// CHECK-NEXT:  %0 = builtin.unrealized_conversion_cast %arg1 : tensor<32xf32, #asctile.local<UB>> to memref<32xf32, 26>
+// CHECK-NEXT:  %1 = builtin.unrealized_conversion_cast %arg0 : tensor<32xf32, #asctile.local<UB>> to memref<32xf32, 26>
+// CHECK-NEXT:  %alloca = memref.alloca() : memref<32xf32, 26>
+// CHECK-NEXT:  %2 = builtin.unrealized_conversion_cast %alloca : memref<32xf32, 26> to tensor<32xf32, #asctile.local<UB>>
+// CHECK-NEXT:  ascbuf.elementwise add ins(%1, %0 : memref<32xf32, 26>, memref<32xf32, 26>) outs(%alloca : memref<32xf32, 26>)
 // CHECK-NEXT:  return %2 : tensor<32xf32, #asctile.local<UB>>
 // CHECK-NEXT:}
 func.func @elementwise(%arg0: tensor<32xf32, #asctile.local<UB>>, %arg1: tensor<32xf32, #asctile.local<UB>>) -> tensor<32xf32, #asctile.local<UB>> {
-  %0 = bufferization.alloc_tensor() {memory_space = 26 : i32} : tensor<32xf32, #asctile.local<UB>>
+  %0 = bufferization.alloc_tensor() {memory_space = 26} : tensor<32xf32, #asctile.local<UB>>
   %1 = ascbuf.elementwise add ins(%arg0, %arg1 : tensor<32xf32, #asctile.local<UB>>, tensor<32xf32, #asctile.local<UB>>) outs(%0 : tensor<32xf32, #asctile.local<UB>>) : tensor<32xf32, #asctile.local<UB>>
   return %1 : tensor<32xf32, #asctile.local<UB>>
 }
 
 // CHECK-LABEL: func.func @fill() -> tensor<3xf32, #asctile.local<UB>> {
 // CHECK-NEXT:  %cst = arith.constant 8.000000e+00 : f32
-// CHECK-NEXT:  %alloca = memref.alloca() : memref<3xf32, #asctile.local<UB>>
-// CHECK-NEXT:  %0 = builtin.unrealized_conversion_cast %alloca : memref<3xf32, #asctile.local<UB>> to tensor<3xf32, #asctile.local<UB>>
-// CHECK-NEXT:  ascbuf.fill %alloca, %cst : memref<3xf32, #asctile.local<UB>>, f32
+// CHECK-NEXT:  %alloca = memref.alloca() : memref<3xf32, 26>
+// CHECK-NEXT:  %0 = builtin.unrealized_conversion_cast %alloca : memref<3xf32, 26> to tensor<3xf32, #asctile.local<UB>>
+// CHECK-NEXT:  ascbuf.fill %alloca, %cst : memref<3xf32, 26>, f32
 // CHECK-NEXT:  return %0 : tensor<3xf32, #asctile.local<UB>>
 // CHECK-NEXT:}
 func.func @fill() -> tensor<3xf32, #asctile.local<UB>> {
   %cst = arith.constant 8.000000e+00 : f32
-  %0 = bufferization.alloc_tensor() {memory_space = 26 : i32} : tensor<3xf32, #asctile.local<UB>>
+  %0 = bufferization.alloc_tensor() {memory_space = 26} : tensor<3xf32, #asctile.local<UB>>
   %1 = ascbuf.fill %0, %cst : tensor<3xf32, #asctile.local<UB>>, f32, tensor<3xf32, #asctile.local<UB>>
   return %1 : tensor<3xf32, #asctile.local<UB>>
 }

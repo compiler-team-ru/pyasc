@@ -193,6 +193,7 @@ struct ConvertAlloca : ConvertOp<memref::AllocaOp> {
     LogicalResult matchAndRewrite(memref::AllocaOp op, ConvertRewriter& rewriter) const override
     {
         auto tensorType = typeConverter->convertType<ascendc::LocalTensorType>(op.getType());
+        // TODO: Choose TPosition depending on address space
         rewriter.replaceOpWithNewOp<ascendc::LocalTensorAutoOp>(op, tensorType);
         return success();
     }

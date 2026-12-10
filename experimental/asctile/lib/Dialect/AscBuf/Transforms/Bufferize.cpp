@@ -12,6 +12,8 @@
 #include "asctile/Dialect/AscBuf/Transforms/Passes.h"
 #include "asctile/Dialect/AscTile/IR/AscTile.h"
 
+#include "ascir/Dialect/Asc/IR/Asc.h"
+
 #include "mlir/Dialect/Bufferization/IR/Bufferization.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
@@ -65,7 +67,7 @@ struct ConvertAllocTensor : OpConversionPattern<bufferization::AllocTensorOp> {
         ConversionPatternRewriter& rewriter) const override
     {
         auto type = typeConverter->convertType<MemRefType>(op.getType());
-        // TODO: assert type.getMemorySpace() == op.getMemorySpaceAttr()
+        assert(type.getMemorySpace() == op.getMemorySpaceAttr());
         rewriter.replaceOpWithNewOp<memref::AllocaOp>(op, type);
         return success();
     }
@@ -90,10 +92,13 @@ struct BufferizePass : public ascbuf::impl::BufferizeBase<BufferizePass> {
         TypeConverter typeConverter;
         typeConverter.addConversion([](Type type) { return std::optional<Type>{type}; });
         typeConverter.addConversion([](asctile::LocalTensorType type) {
-            return MemRefType::get(type.getShape(), type.getElementType(), AffineMap{}, type.getEncoding());
+            auto ms = IntegerAttr::get(IntegerType::get(type.getContext(), 64U), static_cast<int64_t>(type.getLoc()));
+            return MemRefType::get(type.getShape(), type.getElementType(), AffineMap{}, ms);
         });
         typeConverter.addConversion([](asctile::GlobalTensorType type) {
-            return MemRefType::get(type.getShape(), type.getElementType(), AffineMap{}, type.getEncoding());
+            auto ms = IntegerAttr::get(
+                IntegerType::get(type.getContext(), 64U), static_cast<int64_t>(ascendc::AddressSpace::gm));
+            return MemRefType::get(type.getShape(), type.getElementType(), AffineMap{}, ms);
         });
         auto materialize = [](OpBuilder& builder, Type type, ValueRange inputs, Location loc) -> Value {
             return builder.create<UnrealizedConversionCastOp>(loc, type, inputs).getResult(0);
@@ -113,6 +118,19 @@ struct BufferizePass : public ascbuf::impl::BufferizeBase<BufferizePass> {
             signalPassFailure();
     }
 };
+
+constexpr bool numEq(asctile::TensorLocation loc, ascendc::AddressSpace as)
+{
+    return static_cast<int64_t>(loc) == static_cast<int64_t>(as);
+}
+
+static_assert(numEq(asctile::TensorLocation::BT, ascendc::AddressSpace::biasbuf));
+static_assert(numEq(asctile::TensorLocation::FIX, ascendc::AddressSpace::fbuf));
+static_assert(numEq(asctile::TensorLocation::L0A, ascendc::AddressSpace::ca));
+static_assert(numEq(asctile::TensorLocation::L0B, ascendc::AddressSpace::cb));
+static_assert(numEq(asctile::TensorLocation::L0C, ascendc::AddressSpace::cc));
+static_assert(numEq(asctile::TensorLocation::L1, ascendc::AddressSpace::cbuf));
+static_assert(numEq(asctile::TensorLocation::UB, ascendc::AddressSpace::ubuf));
 
 } // namespace
 
