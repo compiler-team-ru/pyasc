@@ -13,6 +13,7 @@
 #include "asctile/Dialect/AscTile/Utils/Attributes.h"
 
 #include "ascir/Dialect/Asc/Utils/Utils.h"
+#include "ascir/Support/MLIRCompat.h"
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
@@ -246,7 +247,7 @@ struct CubeTransposeToLoadPass : public asctile::impl::CubeTransposeToLoadBase<C
         MLIRContext* context = &getContext();
         RewritePatternSet patterns(context);
         patterns.insert<CubeTransposeToLoad>(context);
-        if (applyPatternsAndFoldGreedily(funcOp, std::move(patterns)).failed()) {
+        if (ascir::applyPatternsAndFoldGreedily(funcOp, std::move(patterns)).failed()) {
             signalPassFailure();
             return;
         }

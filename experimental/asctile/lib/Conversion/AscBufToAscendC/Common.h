@@ -46,7 +46,6 @@ struct BufferTypeConverter : public TypeConverter {
             }
             return type;
         });
-        addArgumentMaterialization(addUnrealizedCast);
         addSourceMaterialization(addUnrealizedCast);
         addTargetMaterialization(addUnrealizedCast);
     }
@@ -73,20 +72,9 @@ struct ConvertOp : public OpConversionPattern<OpType> {
     using OpConversionPattern<OpType>::OpConversionPattern;
     using OpConversionPattern<OpType>::typeConverter;
 
-    virtual void rewrite(OpType, ConvertRewriter&) const
+    virtual LogicalResult matchAndRewrite(OpType, ConvertRewriter&) const
     {
-        llvm_unreachable("either rewrite() or matchAndRewrite() must be overloaded");
-    }
-
-    void rewrite(OpType op, [[maybe_unused]] typename OpType::Adaptor adaptor, ConvertRewriter& rewriter) const final
-    {
-        rewrite(op, rewriter);
-    }
-
-    virtual LogicalResult matchAndRewrite(OpType op, ConvertRewriter& rewriter) const
-    {
-        rewrite(op, rewriter);
-        return success();
+        llvm_unreachable("matchAndRewrite must be overloaded");
     }
 
     LogicalResult matchAndRewrite(

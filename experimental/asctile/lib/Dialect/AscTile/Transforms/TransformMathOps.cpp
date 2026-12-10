@@ -12,6 +12,8 @@
 #include "asctile/Dialect/AscTile/Transforms/Passes.h"
 #include "asctile/Dialect/AscTile/Utils/Utils.h"
 
+#include "ascir/Support/MLIRCompat.h"
+
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/Math/IR/Math.h"
@@ -346,7 +348,7 @@ public:
             FuseUnarySubOp<math::ExpOp, asctile::FusedExpSubOp>, FuseUnarySubOp<math::AbsFOp, asctile::FusedAbsSubOp>
             //
             >(context, /*benefit=*/1);
-        if (applyPatternsAndFoldGreedily(op, std::move(patterns)).failed())
+        if (ascir::applyPatternsAndFoldGreedily(op, std::move(patterns)).failed())
             signalPassFailure();
     }
 };

@@ -12,6 +12,7 @@
 #include "asctile/Dialect/AscTile/Transforms/Passes.h"
 
 #include "ascir/Dialect/Utils/Utils.h"
+#include "ascir/Support/MLIRCompat.h"
 
 #include "mlir/Analysis/TopologicalSortUtils.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -360,7 +361,7 @@ struct MergeCVGroupsPass : public asctile::impl::MergeCVGroupsBase<MergeCVGroups
             MergeAdjacentGroups<CubeGroupOp>, MergeAdjacentGroups<VectorGroupOp>, AbsorbOpsBeforeGroup<CubeGroupOp>,
             AbsorbOpsBeforeGroup<VectorGroupOp>, InterchangeWithParentOp<CubeGroupOp>,
             InterchangeWithParentOp<VectorGroupOp>>(ctx);
-        if (applyPatternsAndFoldGreedily(getOperation(), std::move(patterns)).failed())
+        if (ascir::applyPatternsAndFoldGreedily(getOperation(), std::move(patterns)).failed())
             signalPassFailure();
     }
 };

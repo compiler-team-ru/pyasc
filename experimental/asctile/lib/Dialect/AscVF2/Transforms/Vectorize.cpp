@@ -789,7 +789,6 @@ struct VectorizePass : public ascvf2::impl::VectorizeBase<VectorizePass> {
         auto materialize = [](OpBuilder& builder, Type type, ValueRange inputs, Location loc) -> Value {
             return builder.create<UnrealizedConversionCastOp>(loc, type, inputs).getResult(0);
         };
-        typeConverter.addArgumentMaterialization(materialize);
         typeConverter.addSourceMaterialization(materialize);
         typeConverter.addTargetMaterialization(materialize);
         VFInfo vfInfo{func};

@@ -15,6 +15,8 @@
 #include "ascir/Dialect/Asc/IR/Asc.h"
 #include "ascir/Dialect/Utils/Inlining.h"
 
+#include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/IR/DialectImplementation.h"
 
 // Inline dialect definitions
@@ -71,6 +73,24 @@ struct VFGroupDstModel : public ascendc::OpWithDst::ExternalModel<VFGroupDstMode
     }
 };
 
+template <typename OpT>
+struct MaskableElementwiseModel
+    : public vector::MaskableOpInterface::ExternalModel<MaskableElementwiseModel<OpT>, OpT> {
+    Type getExpectedMaskType(Operation* op) const
+    {
+        auto vectorType = cast<VectorType>(op->getResult(0).getType());
+        return VectorType::get(vectorType.getShape(), Builder(op->getContext()).getI1Type());
+    }
+
+    bool supportsPassthru(Operation*) const { return true; }
+};
+
+template <typename... Ops>
+void attachMaskableElementwiseModels(MLIRContext* context)
+{
+    (Ops::template attachInterface<MaskableElementwiseModel<Ops>>(*context), ...);
+}
+
 } // namespace
 
 void ascvf2::registerExternalModels(DialectRegistry& registry)
@@ -79,5 +99,19 @@ void ascvf2::registerExternalModels(DialectRegistry& registry)
         ascvf2::VFGroupOp::attachInterface<VFGroupSrcModel>(*context);
         ascvf2::VFGroupOp::attachInterface<VFGroupDstModel>(*context);
         ascvf2::VFGroupOp::attachInterface<VFGroupReusableSrcModel>(*context);
+        // TODO: Declare common interface in TableGen
+        attachMaskableElementwiseModels<
+            ascvf2::AddSOp, ascvf2::SubSOp, ascvf2::MulSOp, ascvf2::DivSOp, ascvf2::MinSOp, ascvf2::MaxSOp,
+            ascvf2::ShLSOp, ascvf2::ShRSOp, ascvf2::LeakyReluOp, ascvf2::ReluOp, ascvf2::NotOp, ascvf2::CastOp,
+            ascvf2::ArangeOp, ascvf2::ReduceOp, ascvf2::FusedAbsSubOp, ascvf2::FusedExpSubOp>(context);
+    });
+    registry.addExtension(+[](MLIRContext* context, arith::ArithDialect*) {
+        attachMaskableElementwiseModels<
+            arith::AddFOp, arith::AddIOp, arith::SubFOp, arith::SubIOp, arith::MulFOp, arith::MulIOp, arith::DivFOp,
+            arith::DivSIOp, arith::MaximumFOp, arith::MinimumFOp, arith::MaxNumFOp, arith::MinNumFOp, arith::MaxSIOp,
+            arith::MinSIOp, arith::AndIOp, arith::OrIOp, arith::NegFOp>(context);
+    });
+    registry.addExtension(+[](MLIRContext* context, math::MathDialect*) {
+        attachMaskableElementwiseModels<math::AbsFOp, math::AbsIOp, math::ExpOp, math::LogOp, math::SqrtOp>(context);
     });
 }

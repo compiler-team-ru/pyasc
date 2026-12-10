@@ -65,7 +65,10 @@ struct ShrinkVFSignaturePass : public ascvf2::impl::ShrinkVFSignatureBase<Shrink
                 if (mapping)
                     erasedResults.reset(index);
             }
-            function.eraseResults(erasedResults);
+            if (function.eraseResults(erasedResults).failed()) {
+                signalPassFailure();
+                return;
+            }
 
             SmallVector<func::ReturnOp, 4> returns;
             function.walk([&](func::ReturnOp returnOp) { returns.push_back(returnOp); });

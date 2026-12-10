@@ -98,7 +98,6 @@ struct BufferizePass : public ascbuf::impl::BufferizeBase<BufferizePass> {
         auto materialize = [](OpBuilder& builder, Type type, ValueRange inputs, Location loc) -> Value {
             return builder.create<UnrealizedConversionCastOp>(loc, type, inputs).getResult(0);
         };
-        typeConverter.addArgumentMaterialization(materialize);
         typeConverter.addSourceMaterialization(materialize);
         typeConverter.addTargetMaterialization(materialize);
         MLIRContext* context = &getContext();

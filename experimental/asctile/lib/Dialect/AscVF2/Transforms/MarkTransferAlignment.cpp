@@ -178,7 +178,7 @@ FailureOr<int64_t> getOffsetDivisibility(MemRefType sourceType, ValueRange indic
         return failure();
     SmallVector<int64_t> strides;
     int64_t offset;
-    if (failed(getStridesAndOffset(sourceType, strides, offset)))
+    if (failed(sourceType.getStridesAndOffset(strides, offset)))
         return failure();
     if (offset == ShapedType::kDynamic || indices.size() != strides.size())
         return failure();
@@ -214,10 +214,10 @@ struct MarkTransferAlignmentPass : public ascvf2::impl::MarkTransferAlignmentBas
             return;
         DataLayout dataLayout = DataLayout::closest(func.getOperation());
         func->walk([&](vector::TransferReadOp readOp) {
-            markUnaligned(readOp, readOp.getSource(), readOp.getIndices(), dataLayout);
+            markUnaligned(readOp, readOp.getBase(), readOp.getIndices(), dataLayout);
         });
         func->walk([&](vector::TransferWriteOp writeOp) {
-            markUnaligned(writeOp, writeOp.getSource(), writeOp.getIndices(), dataLayout);
+            markUnaligned(writeOp, writeOp.getBase(), writeOp.getIndices(), dataLayout);
         });
     }
 };

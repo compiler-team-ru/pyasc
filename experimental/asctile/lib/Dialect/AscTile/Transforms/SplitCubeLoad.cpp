@@ -12,6 +12,8 @@
 #include "asctile/Dialect/AscTile/Transforms/Passes.h"
 #include "asctile/Dialect/AscTile/Utils/Attributes.h"
 
+#include "ascir/Support/MLIRCompat.h"
+
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
@@ -148,7 +150,7 @@ struct SplitCubeLoadPass : public asctile::impl::SplitCubeLoadBase<SplitCubeLoad
         MLIRContext* context = &getContext();
         RewritePatternSet patterns(context);
         patterns.insert<ConvertLoadGMToL0, MarkTileOperandInMmad>(context);
-        if (applyPatternsAndFoldGreedily(funcOp, std::move(patterns)).failed())
+        if (ascir::applyPatternsAndFoldGreedily(funcOp, std::move(patterns)).failed())
             signalPassFailure();
     }
 };

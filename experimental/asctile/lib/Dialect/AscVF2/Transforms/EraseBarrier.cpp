@@ -59,10 +59,10 @@ struct EraseBarrierPass : public ascvf2::impl::EraseBarrier2Base<EraseBarrierPas
         SmallVector<Operation*> ops;
         funcOp->walk([&](Operation* operation) {
             if (auto readOp = dyn_cast<vector::TransferReadOp>(operation)) {
-                useTensors[resolveTensorRoot(readOp.getSource())].push_back(readOp);
+                useTensors[resolveTensorRoot(readOp.getBase())].push_back(readOp);
             }
             if (auto writeOp = dyn_cast<vector::TransferWriteOp>(operation)) {
-                useTensors[resolveTensorRoot(writeOp.getSource())].push_back(writeOp);
+                useTensors[resolveTensorRoot(writeOp.getBase())].push_back(writeOp);
             }
             if (auto barrierOp = dyn_cast<ascvf2::BarrierOp>(operation)) {
                 ops.push_back(barrierOp);

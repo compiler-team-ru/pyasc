@@ -56,8 +56,14 @@ struct InsertInitDumpPass : public ascendc::impl::InsertInitDumpBase<InsertInitD
             builder.getStringAttr(emitasc::attr::kernelArg),
             builder.getAttr<emitasc::KernelArgumentAttr>(emitasc::KernelArgument::DumpAddr));
         auto idx = funcOp.getNumArguments();
-        funcOp.insertArgument(
-            idx, dumpAddrType, builder.getDictionaryAttr(kernelArg), NameLoc::get(builder.getStringAttr("dump_addr")));
+        if (funcOp
+                .insertArgument(
+                    idx, dumpAddrType, builder.getDictionaryAttr(kernelArg),
+                    NameLoc::get(builder.getStringAttr("dump_addr")))
+                .failed()) {
+            signalPassFailure();
+            return;
+        }
         auto dumpAddr = funcOp.getArgument(idx);
         builder.create<ascendc::InitDumpOp>(loc, isMixed, dumpAddr, dumpSize);
     }

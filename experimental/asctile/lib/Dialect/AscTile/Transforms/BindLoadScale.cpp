@@ -14,6 +14,7 @@
 
 #include "ascir/Dialect/Asc/Utils/Utils.h"
 #include "ascir/Dialect/Utils/ConstantOpBuilder.h"
+#include "ascir/Support/MLIRCompat.h"
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
@@ -75,7 +76,7 @@ struct BindLoadScalePass : public asctile::impl::BindLoadScaleBase<BindLoadScale
         MLIRContext* context = &getContext();
         RewritePatternSet patterns(context);
         patterns.add<ReplaceBindScale>(context);
-        if (applyPatternsAndFoldGreedily(funcOp, std::move(patterns)).failed())
+        if (ascir::applyPatternsAndFoldGreedily(funcOp, std::move(patterns)).failed())
             signalPassFailure();
     }
 };

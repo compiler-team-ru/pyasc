@@ -17,6 +17,7 @@
 
 #include "ascir/Dialect/Asc/IR/Asc.h"
 #include "ascir/Dialect/EmitAsc/IR/EmitAsc.h"
+#include "ascir/Support/MLIRCompat.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -734,9 +735,9 @@ struct ConvertTransferRead : public OpConversionPattern<vector::TransferReadOp> 
         if (op.getVectorType().getElementType().isInteger(1))
             return failure();
         bool contiguous = isContiguousTransfer(
-            op.getSource(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
+            op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
         bool broadcast = isBroadcastTransfer(
-            op, op.getSource(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
+            op, op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
         if (!contiguous && !broadcast)
             return failure();
         std::optional<ascendc::LoadDist> loadDist;
@@ -779,7 +780,7 @@ struct ConvertTransferRead : public OpConversionPattern<vector::TransferReadOp> 
         }
 
         Value destination = createRegTensor(rewriter, op.getLoc(), op.getVectorType().getElementType());
-        Value remappedSource = rewriter.getRemappedValue(op.getSource());
+        Value remappedSource = rewriter.getRemappedValue(op.getBase());
         Value flatSource = getFlatSource(remappedSource);
         bool isFlatSource = static_cast<bool>(flatSource);
         Value sourceMemref = flatSource ? rewriter.getRemappedValue(flatSource) : remappedSource;
@@ -845,7 +846,7 @@ struct ConvertTransferWrite : public OpConversionPattern<vector::TransferWriteOp
                 return failure();
         }
         Value vector = rewriter.getRemappedValue(op.getVector());
-        Value remappedSource = rewriter.getRemappedValue(op.getSource());
+        Value remappedSource = rewriter.getRemappedValue(op.getBase());
         Value flatSource = getFlatSource(remappedSource);
         bool isFlatSource = static_cast<bool>(flatSource);
         Value sourceMemref = flatSource ? rewriter.getRemappedValue(flatSource) : remappedSource;
@@ -934,21 +935,20 @@ struct ConvertMaskTransferRead : public OpConversionPattern<vector::TransferRead
         auto vectorType = op.getVectorType();
         if (!vectorType.getElementType().isInteger(1) || vectorType.getRank() != 1)
             return failure();
-        if (!isContiguousTransfer(
-                op.getSource(), vectorType, op.getInBounds(), op.getPermutationMap(), op.getIndices()))
+        if (!isContiguousTransfer(op.getBase(), vectorType, op.getInBounds(), op.getPermutationMap(), op.getIndices()))
             return failure();
         FailureOr<Type> selectType = inferMaskSelectType(op.getResult());
         if (failed(selectType))
             return failure();
 
-        FailureOr<Value> source = rewriter.getRemappedValue(op.getSource());
+        FailureOr<Value> source = rewriter.getRemappedValue(op.getBase());
         if (failed(source))
             return failure();
         auto packedType = cast<MemRefType>((*source).getType());
         Value flatOffset = createTransferOffset(
-            rewriter, op.getLoc(), cast<MemRefType>(op.getSource().getType()), op.getIndices(), false);
+            rewriter, op.getLoc(), cast<MemRefType>(op.getBase().getType()), op.getIndices(), false);
         Value byteOffset =
-            createMaskByteOffset(rewriter, op.getLoc(), cast<MemRefType>(op.getSource().getType()), flatOffset);
+            createMaskByteOffset(rewriter, op.getLoc(), cast<MemRefType>(op.getBase().getType()), flatOffset);
         Value sourceAddress =
             rewriter.create<emitasc::PtrOffsetOp>(op.getLoc(), packedType, *source, IntegerAttr{}, byteOffset);
         Value unalignRegister =
@@ -976,21 +976,20 @@ struct ConvertMaskTransferWrite : public OpConversionPattern<vector::TransferWri
         auto vectorType = op.getVectorType();
         if (!vectorType.getElementType().isInteger(1) || vectorType.getRank() != 1)
             return failure();
-        if (!isContiguousTransfer(
-                op.getSource(), vectorType, op.getInBounds(), op.getPermutationMap(), op.getIndices()))
+        if (!isContiguousTransfer(op.getBase(), vectorType, op.getInBounds(), op.getPermutationMap(), op.getIndices()))
             return failure();
         Value mask = rewriter.getRemappedValue(op.getVector());
         if (!isa<ascendc::MaskRegType>(mask.getType()))
             return failure();
 
-        FailureOr<Value> source = rewriter.getRemappedValue(op.getSource());
+        FailureOr<Value> source = rewriter.getRemappedValue(op.getBase());
         if (failed(source))
             return failure();
         auto packedType = cast<MemRefType>((*source).getType());
         Value flatOffset = createTransferOffset(
-            rewriter, op.getLoc(), cast<MemRefType>(op.getSource().getType()), op.getIndices(), false);
+            rewriter, op.getLoc(), cast<MemRefType>(op.getBase().getType()), op.getIndices(), false);
         Value byteOffset =
-            createMaskByteOffset(rewriter, op.getLoc(), cast<MemRefType>(op.getSource().getType()), flatOffset);
+            createMaskByteOffset(rewriter, op.getLoc(), cast<MemRefType>(op.getBase().getType()), flatOffset);
         // The store writes the mask bits of a full hardware vector in one chunk; the unit and the pointer view
         // follow the element type of the compare that produced the stored mask register.
         auto compare = dyn_cast_or_null<ascendc::CompareRegOp>(mask.getDefiningOp());
@@ -1231,14 +1230,13 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
             [](vector::ConstantMaskOp op) { return !isSupportedConstantMask(op); });
         target.addDynamicallyLegalOp<vector::TransferReadOp>([](vector::TransferReadOp op) {
             return !isContiguousTransfer(
-                       op.getSource(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices()) &&
+                       op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices()) &&
                    !isBroadcastTransfer(
-                       op, op.getSource(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(),
-                       op.getIndices());
+                       op, op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
         });
         target.addDynamicallyLegalOp<vector::TransferWriteOp>([](vector::TransferWriteOp op) {
             return !isContiguousTransfer(
-                op.getSource(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
+                op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
         });
         target.addDynamicallyLegalOp<vector::BroadcastOp>(
             [](vector::BroadcastOp op) { return !isSupportedVectorBroadcast(op); });
@@ -1281,7 +1279,7 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
         }
         RewritePatternSet postPatterns(context);
         postPatterns.add<ResolveMaskRegType>(context);
-        if (applyPatternsAndFoldGreedily(func, std::move(postPatterns)).failed())
+        if (ascir::applyPatternsAndFoldGreedily(func, std::move(postPatterns)).failed())
             signalPassFailure();
     }
 };

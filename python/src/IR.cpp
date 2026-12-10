@@ -572,7 +572,7 @@ void bindInlineBlock(py::module& m)
         "inline_block_at_end",
         [](Block* src, Block* dst, const std::optional<std::vector<Value>>& args) {
             // See RewriterBase::inlineBlockBefore()
-            ValueRange argValues({});
+            ValueRange argValues;
             if (args)
                 argValues = *args;
             auto before = dst->end();

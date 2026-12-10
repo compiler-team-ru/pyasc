@@ -97,7 +97,7 @@ def ReduceOp : AscVF2_Op<"reduce", [Pure, AllElementTypesMatch<["input", "result
     returns vector<1xT> rather than a scalar so later multi-dimensional reductions can preserve their result shape while
     staying in vector/register space.
   }];
-  let arguments = (ins AnyVector:$input, I32ArrayAttr:$dims, AscTile_ReduceKindAttr:$kind);
+  let arguments = (ins AnyVectorOfNonZeroRank:$input, I32ArrayAttr:$dims, AscTile_ReduceKindAttr:$kind);
   let results = (outs VectorOfLength<[1]>:$result);
   let assemblyFormat = "$kind $input $dims attr-dict `:` type($input) `to` type($result)";
   let hasVerifier = 1;
@@ -147,24 +147,24 @@ def CastOp : AscVF2_Op<"cast", [Elementwise, Pure, AllShapesMatch<["operand", "r
     and `AscendC::Reg::Cast` on a single register vector; the source and result
     vectors have the same shape but may differ in element type.
   }];
-  let arguments = (ins AnyVector:$operand, AscTile_RoundModeAttr:$roundMode);
-  let results = (outs AnyVector:$result);
+  let arguments = (ins AnyVectorOfNonZeroRank:$operand, AscTile_RoundModeAttr:$roundMode);
+  let results = (outs AnyVectorOfNonZeroRank:$result);
   let assemblyFormat = "$roundMode $operand attr-dict `:` type($operand) `to` type($result)";
 }
 
 class AscVF2_VecScalarOp<string mnemonic, string opSummary>
     : AscVF2_Op<mnemonic, [Pure, AllTypesMatch<["base", "result"]>, AllElementTypesMatch<["base", "value"]>]> {
   let summary = opSummary;
-  let arguments = (ins AnyVector:$base, AnyTypeOf<[AnyFloat, AnyInteger]>:$value);
-  let results = (outs AnyVector:$result);
+  let arguments = (ins AnyVectorOfNonZeroRank:$base, AnyTypeOf<[AnyFloat, AnyInteger]>:$value);
+  let results = (outs AnyVectorOfNonZeroRank:$result);
   let assemblyFormat = "$base `,` $value attr-dict `:` type($base) `,` type($value)";
 }
 
 class AscVF2_UnaryOp<string mnemonic, string opSummary>
     : AscVF2_Op<mnemonic, [Elementwise, Pure, AllTypesMatch<["operand", "result"]>]> {
   let summary = opSummary;
-  let arguments = (ins AnyVector:$operand);
-  let results = (outs AnyVector:$result);
+  let arguments = (ins AnyVectorOfNonZeroRank:$operand);
+  let results = (outs AnyVectorOfNonZeroRank:$result);
   let assemblyFormat = "$operand attr-dict `:` type($operand)";
 }
 

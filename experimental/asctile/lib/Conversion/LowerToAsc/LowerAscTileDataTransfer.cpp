@@ -1246,9 +1246,9 @@ struct ConvertCopyL1ToL0MxScale : ConvertOp<asctile::CopyScaleOp> {
         Value src = rewriter.getRemappedValue(base);
         Type targetType;
         Type elementType = dyn_cast<ascendc::BaseTensorType>(src.getType()).getElementType();
-        if (elementType.isFloat8E5M2())
+        if (isa<Float8E5M2Type>(elementType))
             targetType = rewriter.getType<ascendc::MxFloat8E5M2Type>();
-        else if (elementType.isFloat8E4M3FN())
+        else if (isa<Float8E4M3FNType>(elementType))
             targetType = rewriter.getType<ascendc::MxFloat8E4M3Type>();
         else
             llvm_unreachable("unexpected type");
@@ -1308,7 +1308,7 @@ struct ConvertCopyL1ToL0MxScale : ConvertOp<asctile::CopyScaleOp> {
                                  .addField("dstStride", consts.i32(dstScaleShape[1]))
                                  .create(rewriter, loc);
         Value scale = rewriter.getRemappedValue(op.getScale());
-        scale = castTensor(rewriter, scale, rewriter.getType<ascendc::Float8E8M0FNUType>());
+        scale = castTensor(rewriter, scale, rewriter.getType<Float8E8M0FNUType>());
         auto copyOp = rewriter.create<ascendc::LoadDataL0MxOp>(loc, dst2, readTensor, scale, params, loadMxParams);
         setCopyDirection(copyOp, src, dst);
         rewriter.replaceOp(op, dst);

@@ -30,6 +30,8 @@ target_link_libraries(${TARGET_NAME} PRIVATE
 
   MLIRIR
   MLIRLspServerLib
+  MLIRRegisterAllDialects
+  MLIRRegisterAllExtensions
   MLIRAsc
   MLIREmitAsc
 )
@@ -62,6 +64,8 @@ target_link_libraries(${TARGET_NAME} PRIVATE
   MLIROptLib
   MLIRParser
   MLIRPass
+  MLIRRegisterAllDialects
+  MLIRRegisterAllExtensions
   MLIRTransforms
   MLIRTransformUtils
   MLIRSupport

@@ -48,7 +48,6 @@ struct RegTypeConverter : TypeConverter {
                 {type.getNumElements()}, IntegerType::get(type.getContext(), maskPackSize),
                 AffineMap::getMultiDimIdentityMap(1, type.getContext()), type.getMemorySpace())};
         });
-        addArgumentMaterialization(addUnrealizedCast);
         addSourceMaterialization(addUnrealizedCast);
         addTargetMaterialization(addUnrealizedCast);
     }

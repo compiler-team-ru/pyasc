@@ -42,11 +42,11 @@ bool canHoist(vector::TransferReadOp readOp, affine::AffineForOp loopOp)
 {
     if (!llvm::all_of(readOp.getOperands(), [&](Value operand) { return isDefinedOutsideLoop(operand, loopOp); }))
         return false;
-    std::optional<Value> readRoot = ascvf2::resolveTensorAliasRoot(readOp.getSource());
+    std::optional<Value> readRoot = ascvf2::resolveTensorAliasRoot(readOp.getBase());
     if (!readRoot)
         return false;
     auto result = loopOp->walk([&](vector::TransferWriteOp writeOp) {
-        auto writeRoot = ascvf2::resolveTensorAliasRoot(writeOp.getSource());
+        auto writeRoot = ascvf2::resolveTensorAliasRoot(writeOp.getBase());
         if (!writeRoot || *writeRoot == *readRoot)
             return WalkResult::interrupt();
         return WalkResult::advance();

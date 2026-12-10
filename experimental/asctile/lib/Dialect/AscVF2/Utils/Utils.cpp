@@ -268,7 +268,7 @@ std::optional<TransferDescriptor> getTransferDescriptor(Operation* operation)
     if ((read && read.hasOutOfBoundsDim()) || (write && write.hasOutOfBoundsDim()))
         return std::nullopt;
 
-    std::optional<Value> root = resolveTensorAliasRoot(read ? read.getSource() : write.getSource());
+    std::optional<Value> root = resolveTensorAliasRoot(read ? read.getBase() : write.getBase());
     if (!root)
         return std::nullopt;
 

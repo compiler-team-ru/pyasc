@@ -61,9 +61,9 @@ Value castTensorToMxType(ConvertRewriter& rewriter, Location loc, Value value)
 {
     auto type = cast<ascendc::LocalTensorType>(value.getType());
     Type mxType;
-    if (type.getElementType().isFloat8E5M2())
+    if (isa<Float8E5M2Type>(type.getElementType()))
         mxType = rewriter.getType<ascendc::MxFloat8E5M2Type>();
-    else if (type.getElementType().isFloat8E4M3FN())
+    else if (isa<Float8E4M3FNType>(type.getElementType()))
         mxType = rewriter.getType<ascendc::MxFloat8E4M3Type>();
     else
         llvm_unreachable("Unsupported float8 type");

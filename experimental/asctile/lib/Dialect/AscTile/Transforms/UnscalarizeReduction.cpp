@@ -161,7 +161,6 @@ struct UnscalarizeReductionPass : public asctile::impl::UnscalarizeReductionBase
         converter.addConversion([](Type type) { return std::optional<Type>{type}; });
         converter.addConversion([](IntegerType type) { return asctile::LocalTensorType::get(1, type); });
         converter.addConversion([](FloatType type) { return asctile::LocalTensorType::get(1, type); });
-        converter.addArgumentMaterialization(materialize);
         converter.addSourceMaterialization(materialize);
         converter.addTargetMaterialization(materialize);
         MLIRContext* context = &getContext();

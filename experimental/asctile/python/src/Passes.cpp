@@ -18,9 +18,10 @@
 #include "asctile/Dialect/AscVF2/Transforms/Passes.h"
 
 #include "mlir/Conversion/AffineToStandard/AffineToStandard.h"
-#include "mlir/Dialect/Affine/Passes.h"
+#include "mlir/Dialect/Affine/Transforms/Passes.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Pass/PassManager.h"
+#include "mlir/Transforms/Passes.h"
 
 #include <pybind11/cast.h>
 #include <pybind11/functional.h>
@@ -38,6 +39,19 @@ namespace py = pybind11;
 using namespace mlir;
 
 namespace {
+
+std::unique_ptr<Pass> createAscTileCanonicalizer()
+{
+    GreedyRewriteConfig config;
+    SmallVector<std::string, 2> disabledPatterns = {
+        // The following patterns from mlir/lib/Dialect/Tensor/IR/TensorOps.cpp ignore tensors encoding
+        "{anonymous}::InferConcatOperandTypes",
+        "(anonymous namespace)::InferConcatOperandTypes",
+        "{anonymous}::InferConcatResultType",
+        "(anonymous namespace)::InferConcatResultType",
+    };
+    return createCanonicalizerPass(config, disabledPatterns);
+}
 
 void defineAscBufPasses(py::module& mod)
 {
@@ -180,6 +194,17 @@ void defineAscVF2Passes(py::module& mod)
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_wrap_vec_scope", createWrapVecScopePass);
 }
 
+void defineCommonPasses(py::module& mod)
+{
+    using namespace asclower;
+    auto m = mod.def_submodule("common");
+    m.def("add_canonicalizer", [](PassManager& pm) { pm.addPass(createAscTileCanonicalizer()); });
+    m.def("add_inliner", [](PassManager& pm) {
+        pm.addPass(createInlinerPass(/*opPipelines*/ llvm::StringMap<OpPassManager>{},
+                                     [](OpPassManager& pipeline) { pipeline.addPass(createAscTileCanonicalizer()); }));
+    });
+}
+
 void defineLowerToAscPasses(py::module& mod)
 {
     using namespace asclower;
@@ -210,6 +235,7 @@ void mlir::asctile::initPassesModule(py::module&& m)
     defineAscTilePasses(m);
     defineAscVFPasses(m);
     defineAscVF2Passes(m);
+    defineCommonPasses(m);
     defineLowerToAscPasses(m);
 }
 

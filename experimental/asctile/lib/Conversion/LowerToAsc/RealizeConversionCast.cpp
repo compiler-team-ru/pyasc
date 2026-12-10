@@ -11,6 +11,7 @@
 #include "asctile/Conversion/LowerToAsc/Passes.h"
 
 #include "ascir/Dialect/Asc/IR/Asc.h"
+#include "ascir/Support/MLIRCompat.h"
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Pass/Pass.h"
@@ -81,7 +82,7 @@ struct RealizeConversionCastPass : public asclower::impl::RealizeConversionCastB
         MLIRContext* context = &getContext();
         RewritePatternSet patterns(context);
         patterns.insert<FoldCastChain, RealizeReinterpretCast>(context);
-        if (applyPatternsAndFoldGreedily(funcOp, std::move(patterns)).failed())
+        if (ascir::applyPatternsAndFoldGreedily(funcOp, std::move(patterns)).failed())
             signalPassFailure();
     }
 };

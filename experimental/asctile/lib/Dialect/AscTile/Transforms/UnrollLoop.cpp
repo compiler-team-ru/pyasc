@@ -63,35 +63,6 @@ std::optional<int64_t> getConstantTripCount(scf::ForOp forOp)
     return llvm::divideCeilSigned(ubCst - lbCst, stepCst);
 }
 
-void generateUnrolledLoop(
-    Block* loopBodyBlock, Value forOpIV, uint64_t unrollFactor,
-    function_ref<Value(unsigned, Value, OpBuilder)> ivRemapFn,
-    function_ref<void(unsigned, Operation*, OpBuilder)> annotateFn, ValueRange iterArgs, ValueRange yieldedValues)
-{
-    auto builder = OpBuilder::atBlockTerminator(loopBodyBlock);
-    if (!annotateFn)
-        annotateFn = [](unsigned, Operation*, OpBuilder) {};
-    Block::iterator srcBlockEnd = std::prev(loopBodyBlock->end(), 2);
-    SmallVector<Value, 4> lastYielded(yieldedValues);
-    for (unsigned i = 1; i < unrollFactor; i++) {
-        IRMapping operandMap;
-        operandMap.map(iterArgs, lastYielded);
-        if (!forOpIV.use_empty()) {
-            Value ivUnroll = ivRemapFn(i, forOpIV, builder);
-            operandMap.map(forOpIV, ivUnroll);
-        }
-        for (auto it = loopBodyBlock->begin(); it != std::next(srcBlockEnd); it++) {
-            Operation* clonedOp = builder.clone(*it, operandMap);
-            annotateFn(i, clonedOp, builder);
-        }
-        for (unsigned i = 0, e = lastYielded.size(); i < e; i++)
-            lastYielded[i] = operandMap.lookupOrDefault(yieldedValues[i]);
-    }
-    for (auto it = loopBodyBlock->begin(); it != std::next(srcBlockEnd); it++)
-        annotateFn(0, &*it, builder);
-    loopBodyBlock->getTerminator()->setOperands(lastYielded);
-}
-
 LogicalResult loopUnrollByFactor(
     scf::ForOp forOp, int64_t unrollFactor, function_ref<void(unsigned, Operation*, OpBuilder)> annotateFn)
 {
@@ -158,7 +129,7 @@ LogicalResult loopUnrollByFactor(
     forOp.setStep(stepUnrolled);
     auto iterArgs = ValueRange(forOp.getRegionIterArgs());
     auto yieldedValues = forOp.getBody()->getTerminator()->getOperands();
-    generateUnrolledLoop(
+    mlir::generateUnrolledLoop(
         forOp.getBody(), forOp.getInductionVar(), unrollFactor,
         [&](unsigned i, Value iv, OpBuilder b) {
             auto stride =

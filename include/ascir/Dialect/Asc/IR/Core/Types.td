@@ -219,11 +219,6 @@ def AscendC_NdDmaParams : AscendC_Type<"NdDmaParams","nd_dma_params"> {
   let assemblyFormat = "`<` $type `,` $dims `>`";
 }
 
-def AscendC_Float8E8M0FNU
-  : AscendC_Type<"Float8E8M0FNU", "f8E8M0FNU", [MemRefElementTypeInterface], "::mlir::FloatType"> {
-  let description = "8-bit floating point without mantissa";
-}
-
 def AscendC_MxFloat8E5M2
   : AscendC_Type<"MxFloat8E5M2", "mx_f8E5M2", [MemRefElementTypeInterface], "::mlir::Float8E5M2Type"> {
   let description = "Type for microscaling matmul";
@@ -232,6 +227,18 @@ def AscendC_MxFloat8E5M2
 def AscendC_MxFloat8E4M3
   : AscendC_Type<"MxFloat8E4M3", "mx_f8E4M3", [MemRefElementTypeInterface], "::mlir::Float8E4M3FNType"> {
   let description = "Type for microscaling matmul";
+}
+
+def AscendC_HiFloat8 : AscendC_Type<"HiFloat8", "hif8", [MemRefElementTypeInterface]> {
+  let description = "Huawei 8-bit floating point";
+}
+
+def AscendC_Float4E2M1x2 : AscendC_Type<"Float4E2M1x2", "f4E2M1x2", [MemRefElementTypeInterface]> {
+  let description = "Type for microscaling matmul (two packed 4-bit float)";
+}
+
+def AscendC_Float4E1M2x2 : AscendC_Type<"Float4E1M2x2", "f4E1M2x2", [MemRefElementTypeInterface]> {
+  let description = "Type for microscaling matmul (two packed 4-bit float)";
 }
 
 include "ascir/API/Types.td.inc"

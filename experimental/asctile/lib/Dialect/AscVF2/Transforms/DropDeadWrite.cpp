@@ -142,29 +142,28 @@ bool isPrivateTemporaryRoot(Value root)
             continue;
         for (OpOperand& use : value.getUses()) {
             Operation* operation = use.getOwner();
-            bool allowed =
-                llvm::TypeSwitch<Operation*, bool>(operation)
-                    .Case<ascvf2::ToBufferOp>([&](auto toBuffer) {
-                        if (use.get() != toBuffer.getTensor())
-                            return false;
-                        values.push_back(toBuffer.getResult());
-                        return true;
-                    })
-                    .Case<ascvf2::ToTensorOp>([&](auto toTensor) {
-                        if (use.get() != toTensor.getBuffer())
-                            return false;
-                        values.push_back(toTensor.getResult());
-                        return true;
-                    })
-                    .Case<memref::ReinterpretCastOp>([&](auto reinterpret) {
-                        if (use.get() != reinterpret.getSource())
-                            return false;
-                        values.push_back(reinterpret.getResult());
-                        return true;
-                    })
-                    .Case<vector::TransferReadOp>([&](auto read) { return use.get() == read.getSource(); })
-                    .Case<vector::TransferWriteOp>([&](auto write) { return use.get() == write.getSource(); })
-                    .Default([](auto) { return false; });
+            bool allowed = llvm::TypeSwitch<Operation*, bool>(operation)
+                               .Case<ascvf2::ToBufferOp>([&](auto toBuffer) {
+                                   if (use.get() != toBuffer.getTensor())
+                                       return false;
+                                   values.push_back(toBuffer.getResult());
+                                   return true;
+                               })
+                               .Case<ascvf2::ToTensorOp>([&](auto toTensor) {
+                                   if (use.get() != toTensor.getBuffer())
+                                       return false;
+                                   values.push_back(toTensor.getResult());
+                                   return true;
+                               })
+                               .Case<memref::ReinterpretCastOp>([&](auto reinterpret) {
+                                   if (use.get() != reinterpret.getSource())
+                                       return false;
+                                   values.push_back(reinterpret.getResult());
+                                   return true;
+                               })
+                               .Case<vector::TransferReadOp>([&](auto read) { return use.get() == read.getBase(); })
+                               .Case<vector::TransferWriteOp>([&](auto write) { return use.get() == write.getBase(); })
+                               .Default([](auto) { return false; });
             if (!allowed)
                 return false;
         }
@@ -176,7 +175,7 @@ void eraseDeadTemporaryWrites(func::FuncOp func, IRRewriter& rewriter)
 {
     DenseSet<Value> roots;
     func.walk([&](vector::TransferWriteOp write) {
-        std::optional<Value> root = ascvf2::resolveTensorAliasRoot(write.getSource());
+        std::optional<Value> root = ascvf2::resolveTensorAliasRoot(write.getBase());
         if (root && isPrivateTemporaryRoot(*root))
             roots.insert(*root);
     });
@@ -184,7 +183,7 @@ void eraseDeadTemporaryWrites(func::FuncOp func, IRRewriter& rewriter)
     for (Value root : roots) {
         bool hasRead = false;
         func.walk([&](vector::TransferReadOp read) {
-            auto readRoot = ascvf2::resolveTensorAliasRoot(read.getSource());
+            auto readRoot = ascvf2::resolveTensorAliasRoot(read.getBase());
             hasRead |= readRoot == root;
         });
         if (hasRead)
@@ -192,7 +191,7 @@ void eraseDeadTemporaryWrites(func::FuncOp func, IRRewriter& rewriter)
 
         SmallVector<vector::TransferWriteOp, 4> writes;
         func.walk([&](vector::TransferWriteOp write) {
-            auto writeRoot = ascvf2::resolveTensorAliasRoot(write.getSource());
+            auto writeRoot = ascvf2::resolveTensorAliasRoot(write.getBase());
             if (writeRoot == root)
                 writes.push_back(write);
         });
