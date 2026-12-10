@@ -175,8 +175,6 @@ struct RequireSameLoc : RewritePattern {
         bool modified = false;
         rewriter.startOpModification(op);
         auto requiredLoc = defaultLoc;
-        SmallVector<Type, 8> types(op->getOperandTypes());
-        llvm::copy(op->getResultTypes(), std::back_inserter(types));
         for (auto& opnd : op->getOpOperands()) {
             auto sourceLoc = getSourceLoc(opnd.get());
             if (!sourceLoc || (!allowedLocs.empty() && !llvm::is_contained(allowedLocs, *sourceLoc)))
@@ -184,7 +182,7 @@ struct RequireSameLoc : RewritePattern {
             requiredLoc = *sourceLoc;
             break;
         }
-        for (auto type : types) {
+        for (auto type : llvm::concat<Type>(op->getOperandTypes(), op->getResultTypes())) {
             auto tensor = dyn_cast<LocalTensorType>(type);
             if (!tensor || tensor.getLoc() == TL::Auto)
                 continue;

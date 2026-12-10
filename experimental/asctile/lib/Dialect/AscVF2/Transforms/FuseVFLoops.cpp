@@ -145,11 +145,7 @@ std::optional<unsigned> getActiveLanes(Value mask, VectorType vectorType, const 
     if (auto constantMask = mask.getDefiningOp<vector::ConstantMaskOp>()) {
         if (constantMask.getVectorType().getRank() != 1 || constantMask.getMaskDimSizes().size() != 1)
             return std::nullopt;
-#if LLVM_VERSION_MAJOR >= 20
         int64_t count = constantMask.getMaskDimSizes()[0];
-#else
-        int64_t count = cast<IntegerAttr>(constantMask.getMaskDimSizes()[0]).getValue().getSExtValue();
-#endif
         return std::min<uint64_t>(std::max<int64_t>(count, 0), vectorType.getDimSize(0));
     }
     return vectorType.getDimSize(0);
