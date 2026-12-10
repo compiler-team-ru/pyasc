@@ -441,8 +441,8 @@ def bind_scale(input: LocalTensor, scale: LocalTensor) -> LocalTensor:
 
     Note:
         Each scale factor applies to 32 consecutive elements along the K dimension.
-        For matrix A of shape [M, K], ``scale`` must have shape [ceil(M/16), ceil(K/64), 16, 2] and ``Zz`` layout.
-        For matrix B of shape [K, N], ``scale`` must have shape [ceil(N/16), ceil(K/64), 16, 2] and ``Nn`` layout.
+        For matrix A of shape [M, K], ``scale`` must have shape [M, K//32].
+        For matrix B of shape [K, N], ``scale`` must have shape [N, K//32].
         K must be a multiple of 64.
 
     Examples:
@@ -450,8 +450,8 @@ def bind_scale(input: LocalTensor, scale: LocalTensor) -> LocalTensor:
 
             a = asctile.copy(a_l1, [0, 0], [M, K], asctile.TensorLocation.L0A)
             b = asctile.copy(b_l1, [0, 0], [K, N], asctile.TensorLocation.L0B)
-            scale_a = asctile.copy(scale_a_l1, [0, 0, 0, 0], [M // 16, K // 64, 16, 2], asctile.TensorLocation.L0A)
-            scale_b = asctile.copy(scale_b_l1, [0, 0, 0, 0], [N // 16, K // 64, 16, 2], asctile.TensorLocation.L0B)
+            scale_a = asctile.copy(scale_a_l1, [0, 0, 0, 0], [M, K // 32], asctile.TensorLocation.L0A)
+            scale_b = asctile.copy(scale_b_l1, [0, 0, 0, 0], [N, K // 32], asctile.TensorLocation.L0B)
             a = asctile.bind_scale(a, scale_a)
             b = asctile.bind_scale(b, scale_b)
             c = a @ b
@@ -460,8 +460,8 @@ def bind_scale(input: LocalTensor, scale: LocalTensor) -> LocalTensor:
     check_dtype("input", input, (KT.float8_e5m2, KT.float8_e4m3fn))
     check_type("scale", scale, LocalTensor)
     check_dtype("scale", scale, KT.int8)
-    if scale.rank != 4 or scale.shape[2] != 16 or scale.shape[3] != 2:
-        raise RuntimeError("'scale' must be 4D tensor with shape [W, H, 16, 2]")
+    if scale.rank != 2:
+        raise RuntimeError("'scale' must be 2D tensor")
     handle = global_builder.get_ir_builder().create_asctile_BindScaleOp(input.to_ir().get_type(), input.to_ir(),
                                                                         scale.to_ir())
     return LocalTensor(handle)

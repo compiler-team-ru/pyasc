@@ -89,7 +89,7 @@ def test_bind_scale(jit_test, mock_launch, zero_tile, dtype):
     @jit_test
     def kernel():
         x = zero_tile([64, 128], dtype, asctile.TensorLocation.L0A)
-        scale = zero_tile([4, 2, 16, 2], asctile.int8, asctile.TensorLocation.L0A)
+        scale = zero_tile([64, 4], asctile.int8, asctile.TensorLocation.L0A)
         asctile.bind_scale(x, scale)
 
     kernel[1]()
@@ -101,10 +101,10 @@ def test_bind_scale_invalid_scale_shape(jit_test, zero_tile):
     @jit_test
     def kernel():
         x = zero_tile([64, 128], asctile.float8_e5m2, asctile.TensorLocation.L0A)
-        scale = zero_tile([4, 2, 16, 1], asctile.int8, asctile.TensorLocation.L0A)
+        scale = zero_tile([1, 64, 4], asctile.int8, asctile.TensorLocation.L0A)
         asctile.bind_scale(x, scale)
 
-    with pytest.raises(RuntimeError, match="scale.*4D"):
+    with pytest.raises(RuntimeError, match="scale.*2D"):
         kernel[1]()
 
 

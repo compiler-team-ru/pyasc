@@ -45,7 +45,7 @@ def ArangeOp : AscTile_Op<"arange", [AllTypesMatch<["start", "step"]>, Pure,
 def BindScaleOp : AscTile_Op<"bind_scale", [AllElementTypesMatch<["base", "result"]>, Pure]> {
   let summary = "Bind together tensor and scale for scaled matmul";
   let arguments = (ins LocalTensorOfRankAndType<[2], [F8E5M2, F8E4M3FN]>:$base,
-                  LocalTensorOfRankAndType<[4], [I8]>:$scale);
+                  LocalTensorOfRankAndType<[2], [I8]>:$scale);
   let results = (outs NumericLocalTensor:$result);
   let assemblyFormat = [{
     $base `,` $scale attr-dict `:` qualified(type($base)) `,` qualified(type($scale)) `,`
@@ -83,7 +83,7 @@ def CopyOp : AscTile_Op<"copy", [AllElementTypesMatch<["base", "result"]>]> {
 def CopyScaleOp : AscTile_Op<"copy_scale", [AllElementTypesMatch<["base", "result"]>, AttrSizedOperandSegments]> {
   let summary = "Used to load tensor with scale to L0A/L0B";
   let arguments = (ins LocalTensorOfRankAndType<[2], [F8E5M2, F8E4M3FN]>:$base, Variadic<I32>:$offsets,
-                   LocalTensorOfRankAndType<[4], [I8]>:$scale, Variadic<I32>:$scaleOffsets,
+                   LocalTensorOfRankAndType<[2], [I8]>:$scale, Variadic<I32>:$scaleOffsets,
                    OptionalAttr<AscTile_DistribModeAttr>:$distrib);
   let results = (outs NumericLocalTensor:$result);
   let assemblyFormat = [{
