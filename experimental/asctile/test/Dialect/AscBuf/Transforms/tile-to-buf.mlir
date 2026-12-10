@@ -9,9 +9,9 @@
 // RUN: asctile-opt -ascbuf-tile-to-buf %s | FileCheck %s
 
 // CHECK-LABEL: func.func @binary(%arg0: tensor<4xf32, #asctile.local<UB>>, %arg1: tensor<4xf32, #asctile.local<UB>>, %arg2: tensor<4xi32, #asctile.local<UB>>, %arg3: tensor<4xi32, #asctile.local<UB>>) -> (tensor<4xf32, #asctile.local<UB>>, tensor<4xi32, #asctile.local<UB>>) {
-// CHECK-NEXT:  %0 = bufferization.alloc_tensor() {memory_space = 26 : i32} : tensor<4xf32, #asctile.local<UB>>
+// CHECK-NEXT:  %0 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<4xf32, #asctile.local<UB>>
 // CHECK-NEXT:  %1 = ascbuf.elementwise add ins(%arg0, %arg1 : tensor<4xf32, #asctile.local<UB>>, tensor<4xf32, #asctile.local<UB>>) outs(%0 : tensor<4xf32, #asctile.local<UB>>) : tensor<4xf32, #asctile.local<UB>>
-// CHECK-NEXT:  %2 = bufferization.alloc_tensor() {memory_space = 26 : i32} : tensor<4xi32, #asctile.local<UB>>
+// CHECK-NEXT:  %2 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<4xi32, #asctile.local<UB>>
 // CHECK-NEXT:  %3 = ascbuf.elementwise sub ins(%arg2, %arg3 : tensor<4xi32, #asctile.local<UB>>, tensor<4xi32, #asctile.local<UB>>) outs(%2 : tensor<4xi32, #asctile.local<UB>>) : tensor<4xi32, #asctile.local<UB>>
 // CHECK-NEXT:  return %1, %3 : tensor<4xf32, #asctile.local<UB>>, tensor<4xi32, #asctile.local<UB>>
 // CHECK-NEXT:}
@@ -22,9 +22,9 @@ func.func @binary(%arg0: tensor<4xf32, #asctile.local<UB>>, %arg1: tensor<4xf32,
 }
 
 // CHECK-LABEL: func.func @unary(%arg0: tensor<4xf32, #asctile.local<UB>>) -> (tensor<4xf32, #asctile.local<UB>>, tensor<4xf32, #asctile.local<UB>>) {
-// CHECK-NEXT:  %0 = bufferization.alloc_tensor() {memory_space = 26 : i32} : tensor<4xf32, #asctile.local<UB>>
+// CHECK-NEXT:  %0 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<4xf32, #asctile.local<UB>>
 // CHECK-NEXT:  %1 = ascbuf.elementwise log ins(%arg0 : tensor<4xf32, #asctile.local<UB>>) outs(%0 : tensor<4xf32, #asctile.local<UB>>) : tensor<4xf32, #asctile.local<UB>>
-// CHECK-NEXT:  %2 = bufferization.alloc_tensor() {memory_space = 26 : i32} : tensor<4xf32, #asctile.local<UB>>
+// CHECK-NEXT:  %2 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<4xf32, #asctile.local<UB>>
 // CHECK-NEXT:  %3 = ascbuf.elementwise neg ins(%arg0 : tensor<4xf32, #asctile.local<UB>>) outs(%2 : tensor<4xf32, #asctile.local<UB>>) : tensor<4xf32, #asctile.local<UB>>
 // CHECK-NEXT:  return %1, %3 : tensor<4xf32, #asctile.local<UB>>, tensor<4xf32, #asctile.local<UB>>
 // CHECK-NEXT:}
@@ -36,7 +36,7 @@ func.func @unary(%arg0: tensor<4xf32, #asctile.local<UB>>) -> (tensor<4xf32, #as
 
 // CHECK-LABEL: func.func @splat_constant() -> tensor<3xf32, #asctile.local<UB>> {
 // CHECK-NEXT:  %cst = arith.constant 8.000000e+00 : f32
-// CHECK-NEXT:  %0 = bufferization.alloc_tensor() {memory_space = 26 : i32} : tensor<3xf32, #asctile.local<UB>>
+// CHECK-NEXT:  %0 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<3xf32, #asctile.local<UB>>
 // CHECK-NEXT:  %1 = ascbuf.fill %0, %cst : tensor<3xf32, #asctile.local<UB>>, f32, tensor<3xf32, #asctile.local<UB>>
 // CHECK-NEXT:  return %1 : tensor<3xf32, #asctile.local<UB>>
 // CHECK-NEXT:}
