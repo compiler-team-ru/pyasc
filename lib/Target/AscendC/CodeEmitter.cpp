@@ -916,6 +916,10 @@ LogicalResult CodeEmitter::emitFloatType(FloatType& fType, Location loc, Type /*
             os << "fp8_e4m3fn_t";
             return success();
         })
+        .Case([this](Float8E8M0FNUType) {
+            os << "fp8e0m0_t";
+            return success();
+        })
         .Default([loc](FloatType type) { return emitError(loc, "cannot emit float type ") << type; });
 }
 
