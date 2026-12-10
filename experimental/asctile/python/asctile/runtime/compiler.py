@@ -154,7 +154,6 @@ class Compiler(CompilerBase):
             passes.common.add_cse(pm)
             asctile.passes.ascvf2.add_reorder_grouped_ops(pm)
             asctile.passes.affine.add_affine_loop_normalize(pm, promote_single_iter=True)
-            asctile.passes.affine.add_affine_loop_fusion(pm)
             asctile.passes.common.add_canonicalizer(pm)
             passes.common.add_cse(pm)
             passes.common.add_licm(pm)
