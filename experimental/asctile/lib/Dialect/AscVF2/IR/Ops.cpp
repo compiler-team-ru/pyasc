@@ -72,13 +72,22 @@ bool intersect(const Interval& lhs, const Interval& rhs, DominanceInfo& di)
     return ascendc::opPrecedes(rhs.first, lhs.second, di) && ascendc::opPrecedes(lhs.first, rhs.second, di);
 }
 
-Value getLocalTensor(Value memref)
+Value getPhyAddr(Value memref)
 {
     while (auto offset = memref.getDefiningOp<emitasc::PtrOffsetOp>())
         memref = offset.getBase();
-    if (auto address = memref.getDefiningOp<ascendc::LocalTensorGetPhyAddrV2Op>())
-        return address.getTensor();
-    return {};
+    return memref;
+}
+
+template <typename CopyOp>
+CopyOp findCopyOp(Operation* op)
+{
+    if (auto copyOp = dyn_cast<CopyOp>(op))
+        return copyOp;
+    auto offsetOp = dyn_cast<emitasc::PtrOffsetOp>(op);
+    if (!offsetOp || !offsetOp.getResult().hasOneUse())
+        return nullptr;
+    return dyn_cast<CopyOp>(*offsetOp.getResult().getUsers().begin());
 }
 
 bool hasSameOffset(Value lhs, Value rhs)
@@ -138,7 +147,7 @@ bool VFGroupOp::canReuse(OpOperand& lhsOpnd, OpOperand& rhsOpnd)
     auto lhsInfo = getInterval(groupOp, lhs, lhsOpnd.get(), di);
     auto rhsInfo = getInterval(groupOp, rhs, rhsOpnd.get(), di);
     if (!lhsInfo || !rhsInfo)
-        return true;
+        return false;
     if (intersect(lhsInfo.value(), rhsInfo.value(), di))
         return false;
     if (!ascendc::opPrecedes(lhsInfo->second, rhsInfo->first, di)) {
@@ -151,12 +160,18 @@ bool VFGroupOp::canReuse(OpOperand& lhsOpnd, OpOperand& rhsOpnd)
     adjustLifetime(rhsInfoLong->first, rhsInfoLong->second, di);
     if (ascendc::opPrecedes(lhsInfoLong->second, rhsInfoLong->first, di))
         return true;
-    auto loadOp = dyn_cast<ascendc::DataCopyLoadOp>(lhsInfo->second);
-    auto storeOp = dyn_cast<ascendc::DataCopyStoreOp>(rhsInfo->first);
-    Value loadTensor = loadOp ? getLocalTensor(loadOp.getSrc()) : Value();
-    Value storeTensor = storeOp ? getLocalTensor(storeOp.getDst()) : Value();
+
+    auto loadOp = findCopyOp<ascendc::DataCopyLoadOp>(lhsInfo->second);
+    auto storeOp = findCopyOp<ascendc::DataCopyStoreOp>(rhsInfo->first);
+    Value loadTensor = loadOp ? getPhyAddr(loadOp.getSrc()) : Value();
+    Value storeTensor = storeOp ? getPhyAddr(storeOp.getDst()) : Value();
     if (loadOp && storeOp && loadTensor == lhs && storeTensor == rhs && ascendc::opPrecedes(loadOp, storeOp, di) &&
         loadOp->getBlock() == storeOp->getBlock() && hasSameOffset(loadOp.getSrc(), storeOp.getDst())) {
+        auto loadType = dyn_cast<ascendc::RegTensorType>(loadOp.getDstReg().getType());
+        auto storeType = dyn_cast<ascendc::RegTensorType>(storeOp.getSrcReg().getType());
+        if (!loadType || !storeType ||
+            ascendc::getTypeSize(loadType.getElementType()) < ascendc::getTypeSize(storeType.getElementType()))
+            return false;
         if (isSingleUse(groupOp, lhs, di) && isSingleUse(groupOp, rhs, di))
             return true;
         auto loop = dyn_cast<emitasc::VFForOp>(loadOp->getParentOp());
