@@ -87,6 +87,12 @@ the simulator, the kernel body runs as regular Python code with CPU backend.
 works directly inside the kernel, and every ``asctile.LocalTensor`` is backed by a NumPy array. Nothing is compiled, so
 neither the Bisheng compiler nor NPU hardware is required.
 
+Install ``ml_dtypes<=0.5.4`` and ``greenlet`` before enabling interpreter mode:
+
+.. code-block:: bash
+
+   python3 -m pip install "ml_dtypes<=0.5.4" greenlet
+
 The mode is enabled with the ``ASCTILE_INTERPRET=1`` environment variable, set **before the Python process starts**:
 
 .. code-block:: bash

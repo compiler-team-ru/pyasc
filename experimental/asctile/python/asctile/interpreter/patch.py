@@ -6,8 +6,11 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 
+from contextlib import contextmanager
 import types
-from typing import Any, Dict, Optional, Union
+from typing import Any, Callable, Dict, Generator, Optional, Tuple, Union
+
+current_barrier: Optional[Callable[[], None]] = None
 
 overrides: Dict[str, Any] = {}
 
@@ -37,6 +40,36 @@ def make_module() -> types.ModuleType:
 overrides_by_function: Dict[Any, Any] = {}
 
 
+def has_barrier() -> bool:
+    return current_barrier is not None
+
+
+@contextmanager
+def barrier_scope(barrier: Optional[Callable[[], None]]) -> Generator[None, None, None]:
+    global current_barrier
+    previous = current_barrier
+    current_barrier = barrier
+    try:
+        yield
+    finally:
+        current_barrier = previous
+
+
+def nested_helper_barrier() -> None:
+    raise NotImplementedError("'sync_all' inside a nested @asctile.jit helper is not supported by the interpreter")
+
+
+def validate_sync_all(args: Tuple[Any, ...], kwargs: Dict[str, Any]) -> None:
+    if not args and not kwargs:
+        return
+    if len(args) == 1 and not kwargs and args[0] is True:
+        return
+    if not args and kwargs.keys() == {"is_aiv_only"} and kwargs["is_aiv_only"] is True:
+        return
+    raise NotImplementedError("the interpreter supports only 'sync_all()', 'sync_all(True)', and "
+                              "'sync_all(is_aiv_only=True)'")
+
+
 def to_interpreted(value: Any) -> Any:
     if not isinstance(value, types.FunctionType):
         return value
@@ -56,7 +89,11 @@ def make_asc_module() -> types.ModuleType:
         return getattr(asc, name)
 
     def sync_all(*args: Any, **kwargs: Any) -> None:
-        raise NotImplementedError("'sync_all' is not supported by the interpreter")
+        validate_sync_all(args, kwargs)
+        barrier = current_barrier
+        if barrier is None:
+            raise RuntimeError("'sync_all' requires an active interpreted kernel launch")
+        barrier()
 
     module.__getattr__ = __getattr__
     module.sync_all = sync_all
