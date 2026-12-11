@@ -53,6 +53,7 @@ PyAsc + AscTile documentation
    design/programming-models-insights.md
    design/software-pipelining.md
    design/automatic-synchronization.md
+   design/ooo-scheduler.md
 
 
 .. toctree::

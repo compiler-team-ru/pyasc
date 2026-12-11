@@ -173,6 +173,19 @@ void bindEnums(py::module& m)
         .value("COUNTER", ascendc::MaskMode::COUNTER)
         .def_static("symbolize", [](uint8_t v) -> ascendc::MaskMode { return static_cast<ascendc::MaskMode>(v); });
 
+    py::enum_<ascendc::Pipe>(m, "Pipe")
+        .value("PIPE_S", ascendc::Pipe::PIPE_S)
+        .value("PIPE_V", ascendc::Pipe::PIPE_V)
+        .value("PIPE_M", ascendc::Pipe::PIPE_M)
+        .value("PIPE_MTE1", ascendc::Pipe::PIPE_MTE1)
+        .value("PIPE_MTE2", ascendc::Pipe::PIPE_MTE2)
+        .value("PIPE_MTE3", ascendc::Pipe::PIPE_MTE3)
+        .value("PIPE_ALL", ascendc::Pipe::PIPE_ALL)
+        .value("PIPE_MTE4", ascendc::Pipe::PIPE_MTE4)
+        .value("PIPE_MTE5", ascendc::Pipe::PIPE_MTE5)
+        .value("PIPE_V2", ascendc::Pipe::PIPE_V2)
+        .value("PIPE_FIX", ascendc::Pipe::PIPE_FIX);
+
     py::enum_<ascendc::ReduceOrder>(m, "ReduceOrder", py::module_local())
         .value("ORDER_VALUE_INDEX", ascendc::ReduceOrder::ORDER_VALUE_INDEX)
         .value("ORDER_INDEX_VALUE", ascendc::ReduceOrder::ORDER_INDEX_VALUE)
@@ -300,6 +313,7 @@ void bindType(py::module& m)
         .def("dump", &Type::dump)
         .def("is_integer", [](Type& self) -> bool { return self.isInteger(); })
         .def("is_index", &Type::isIndex)
+        .def("get_int_or_float_bit_width", &Type::getIntOrFloatBitWidth)
         .def(
             "get_py_name",
             [](Type& self) -> std::optional<std::string> {

@@ -13,6 +13,7 @@
 #include "asctile/Conversion/AscBufToAscendC/Passes.h"
 #include "asctile/Conversion/LowerToAsc/Passes.h"
 #include "asctile/Dialect/AscBuf/Transforms/Passes.h"
+#include "asctile/Dialect/AscTile/Transforms/OOOScheduler.h"
 #include "asctile/Dialect/AscTile/Transforms/Passes.h"
 #include "asctile/Dialect/AscVF/Transforms/Passes.h"
 #include "asctile/Dialect/AscVF2/Transforms/Passes.h"
@@ -109,6 +110,24 @@ void defineAffinePasses(py::module& mod)
     DEFINE_ADD_PASS("add_lower_affine", createLowerAffinePass);
 }
 
+class PyScheduleSolver : public asctile::ScheduleSolver {
+public:
+    explicit PyScheduleSolver(py::function callback) : callback(std::move(callback)) {}
+
+    FailureOr<asctile::ScheduleSolution> solve(const asctile::ScheduleProblem& problem) override
+    {
+        py::gil_scoped_acquire acquire;
+        py::object result = callback(py::cast(problem));
+        if (result.is_none()) {
+            throw py::value_error("solver returned no solution");
+        }
+        return result.cast<asctile::ScheduleSolution>();
+    }
+
+private:
+    py::function callback;
+};
+
 void defineAscTilePasses(py::module& mod)
 {
     using namespace asctile;
@@ -127,6 +146,7 @@ void defineAscTilePasses(py::module& mod)
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_mark_matmul_acc_with_bias", createMarkMatmulAccWithBiasPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_mark_matmul_scale", createMarkMatmulScalePass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_mark_reuse_source", createMarkReuseSourcePass);
+    DEFINE_ADD_PASS_ON(func::FuncOp, "add_mark_schedule_task", createMarkScheduleTaskPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_merge_cv_groups", createMergeCVGroupsPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_prepare_cv_strategy", createPrepareCVStrategyPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_promote_pure_operations", createPromotePureOpsPass);
@@ -145,6 +165,61 @@ void defineAscTilePasses(py::module& mod)
         "add_unroll_loop",
         [](PassManager& pm, bool annotate) { pm.addNestedPass<func::FuncOp>(createUnrollLoopPass(annotate)); }, "pm"_a,
         "annotate"_a = false);
+
+    m.def(
+        "add_schedule_ooo_execution",
+        [](PassManager& pm, const py::function& callback) {
+            pm.addNestedPass<func::FuncOp>(
+                createScheduleOOOExecutionPass(std::make_shared<PyScheduleSolver>(callback)));
+        },
+        "pm"_a, "callback"_a);
+
+    py::class_<ScheduleTask>(m, "ScheduleTask")
+        .def(py::init<>())
+        .def_readwrite("task_id", &ScheduleTask::taskId)
+        .def_readwrite("op", &ScheduleTask::op)
+        .def_readwrite("pipe", &ScheduleTask::pipe)
+        .def_readwrite("tile_size", &ScheduleTask::tileSize)
+        .def_readwrite("src_loc", &ScheduleTask::srcLoc)
+        .def_readwrite("dst_loc", &ScheduleTask::dstLoc)
+        .def_property(
+            "dtype",
+            [](const ScheduleTask& task) -> std::optional<Type> {
+                if (task.dtype) {
+                    return task.dtype;
+                }
+                return std::nullopt;
+            },
+            [](ScheduleTask& task, const std::optional<Type>& dtype) { task.dtype = dtype.value_or(Type()); })
+        .def_readwrite("hf32", &ScheduleTask::hf32)
+        .def_readwrite("sub_ops", &ScheduleTask::subOps)
+        .def_readwrite("trips", &ScheduleTask::trips);
+
+    py::class_<ScheduleDep>(m, "ScheduleDep")
+        .def(py::init<>())
+        .def_readwrite("from_task", &ScheduleDep::from)
+        .def_readwrite("to_task", &ScheduleDep::to)
+        .def_readwrite("distance", &ScheduleDep::distance);
+
+    py::class_<ScheduleBuffer>(m, "ScheduleBuffer")
+        .def(py::init<>())
+        .def_readwrite("writer_task_id", &ScheduleBuffer::writerTaskId)
+        .def_readwrite("size_bytes", &ScheduleBuffer::sizeBytes)
+        .def_readwrite("location", &ScheduleBuffer::location);
+
+    py::class_<ScheduleProblem>(m, "ScheduleProblem")
+        .def(py::init<>())
+        .def_readwrite("tasks", &ScheduleProblem::tasks)
+        .def_readwrite("data_deps", &ScheduleProblem::dataDeps)
+        .def_readwrite("buffers", &ScheduleProblem::buffers)
+        .def_readwrite("num_stages", &ScheduleProblem::numStages);
+
+    py::class_<ScheduleSolution>(m, "ScheduleSolution")
+        .def(py::init<>())
+        .def_readwrite("ii", &ScheduleSolution::ii)
+        .def_readwrite("stages", &ScheduleSolution::stages)
+        .def_readwrite("phases", &ScheduleSolution::phases)
+        .def_readwrite("depths", &ScheduleSolution::depths);
 }
 
 void defineAscVFPasses(py::module& mod)

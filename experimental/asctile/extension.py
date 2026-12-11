@@ -13,6 +13,7 @@ local_package_dirs = {
     "asctile.interpreter": "experimental/asctile/python/asctile/interpreter",
     "asctile.language": "experimental/asctile/python/asctile/language",
     "asctile.runtime": "experimental/asctile/python/asctile/runtime",
+    "asctile.runtime.ooo_scheduler": "experimental/asctile/python/asctile/runtime/ooo_scheduler",
 }
 
 

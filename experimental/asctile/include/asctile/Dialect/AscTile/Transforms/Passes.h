@@ -11,6 +11,8 @@
 #ifndef ASCTILE_DIALECT_ASCTILE_TRANSFORMS_PASSES_H
 #define ASCTILE_DIALECT_ASCTILE_TRANSFORMS_PASSES_H
 
+#include "asctile/Dialect/AscTile/Transforms/OOOScheduler.h"
+
 #include "mlir/Pass/Pass.h"
 
 namespace mlir {
@@ -32,6 +34,7 @@ std::unique_ptr<Pass> createLocationCastToCopyPass();
 std::unique_ptr<Pass> createMarkMatmulAccWithBiasPass();
 std::unique_ptr<Pass> createMarkMatmulScalePass();
 std::unique_ptr<Pass> createMarkReuseSourcePass();
+std::unique_ptr<Pass> createMarkScheduleTaskPass();
 std::unique_ptr<Pass> createMergeCVGroupsPass();
 std::unique_ptr<Pass> createPrepareCVStrategyPass();
 std::unique_ptr<Pass> createPromotePureOpsPass();
@@ -39,6 +42,7 @@ std::unique_ptr<Pass> createPropagateBufferLocPass();
 std::unique_ptr<Pass> createReplaceFp8OpsPass();
 std::unique_ptr<Pass> createResolveAutoLocationPass();
 std::unique_ptr<Pass> createSplitCubeLoadPass();
+std::unique_ptr<Pass> createScheduleOOOExecutionPass(const std::shared_ptr<ScheduleSolver>& solver = nullptr);
 std::unique_ptr<Pass> createTransformMathOpsPass();
 std::unique_ptr<Pass> createTransformStoreFixpipePass();
 std::unique_ptr<Pass> createUnrollLoopPass(bool annotate = false);

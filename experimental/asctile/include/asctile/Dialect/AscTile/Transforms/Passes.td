@@ -293,6 +293,32 @@ def MarkReuseSource : Pass<"asctile-mark-reuse-source", "func::FuncOp"> {
   }];
 }
 
+def MarkScheduleTask : Pass<"asctile-mark-schedule-task", "func::FuncOp"> {
+  let summary = "Annotate schedulable loop-body operations with auto-schedule task features";
+  let constructor = "mlir::asctile::createMarkScheduleTaskPass()";
+  let dependentDialects = ["asctile::AscTileDialect"];
+  let description = [{
+    This pass is the extraction stage of the AscTile auto-scheduler. For every
+    `scf.for` loop whose body consists solely of schedulable operations it
+    attaches an `asctile.schedule_task` dictionary attribute to each
+    data-moving or computing operation. The attribute carries the task
+    features (task id, operation family, hardware pipe, element count, dtype
+    width, matmul dimensions, source/destination locations and dtype family)
+    consumed by the solve stage (`asctile.ooo_scheduler`).
+
+    A loop is schedulable when its body contains only: `asctile.load`,
+    `asctile.store`, `asctile.store_fixpipe`, `asctile.copy`,
+    `asctile.copy_fixpipe`, `asctile.matmul`, `asctile.matmul_acc`, the
+    vector-compute operations (`asctile.adds` family, `asctile.reduce`,
+    `asctile.softmax`, `asctile.rms_norm`, `asctile.layer_norm`,
+    `asctile.cast`, `asctile.relu`, `asctile.leaky_relu`), and side-effect-free
+    scalar support operations (`arith.*`, `math.*` on non-tensor values).
+    Loops containing anything else (nested control flow, inline fragments,
+    atomics, gather/scatter) are left unmarked and excluded from
+    auto-scheduling.
+  }];
+}
+
 def MergeCVGroups : Pass<"asctile-merge-cv-groups", "func::FuncOp"> {
   let summary = "Merge adjacent cube_group or vector_group operations of the same type into a single group";
   let constructor = "mlir::asctile::createMergeCVGroupsPass()";
@@ -471,6 +497,28 @@ def ResolveAutoLocation : Pass<"asctile-resolve-auto-location", "func::FuncOp"> 
     After pattern application, any remaining `Auto`-typed tensor operand or result (excluding `tensor.cast`)
     triggers an error requesting the user to provide explicit tensor locations in related creation or memory
     operations.
+  }];
+}
+
+def ScheduleOOOExecution : Pass<"asctile-schedule-ooo-execution", "func::FuncOp"> {
+  let summary = "Solve modulo schedules of marked loops through an external solver";
+  let constructor = "mlir::asctile::createScheduleOOOExecutionPass()";
+  let dependentDialects = ["asctile::AscTileDialect"];
+  let options = [Option<"mockSolver", "mock-solver", "bool", "false",
+    "Use a built-in deterministic mock solver instead of an external one (testing only)">];
+  let description = [{
+    This pass is the solve stage of the AscTile auto-scheduler. For every loop
+    annotated by `asctile-mark-schedule-task` it builds a modulo-scheduling
+    problem: task features from the `asctile.schedule_task` attributes,
+    same-iteration SSA dependencies, loop-carried recurrences through region
+    iter args (modeled as distance-1 dependencies), and WAR dependencies on
+    automatic buffers (task results consumed inside the loop, encoded as
+    negative distances). The problem is handed to the attached external
+    `ScheduleSolver` (the Python Z3 driver in production; a built-in mock when
+    `mock-solver` is set), and the solution is written back as an
+    `asctile.schedule_solution` attribute on the loop: the initiation
+    interval, per-task pipeline stage and issue phase, and per-buffer ring
+    depth.
   }];
 }
 
