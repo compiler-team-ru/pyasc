@@ -121,24 +121,69 @@ std::optional<Interval> getInterval(VFGroupOp groupOp, Value value, Value opnd, 
     return Interval{first, last};
 }
 
-ascendc::LocalTensorGetPhyAddrV2Op findGetPhyAddr(VFGroupOp groupOp, Value::user_range users)
+ascendc::LocalTensorGetPhyAddrV2Op findGetPhyAddrIn(VFGroupOp groupOp, Value value)
 {
     SmallVector<Operation*> filtered;
-    llvm::copy_if(users, std::back_inserter(filtered), [&](Operation* op) { return groupOp->isProperAncestor(op); });
+    llvm::copy_if(
+        value.getUsers(), std::back_inserter(filtered), [&](Operation* op) { return groupOp->isProperAncestor(op); });
     if (filtered.size() != 1)
         return nullptr;
     return dyn_cast<ascendc::LocalTensorGetPhyAddrV2Op>(filtered.back());
 }
+
+// The group region is isolated from above, so the body reaches a boundary tensor only through the block argument
+// that mirrors its operand.
+ascendc::LocalTensorGetPhyAddrV2Op findGetPhyAddr(VFGroupOp groupOp, OpOperand& opnd)
+{
+    Block* body = groupOp.getBody();
+    unsigned argNumber = opnd.getOperandNumber();
+    if (argNumber >= body->getNumArguments())
+        return nullptr;
+    return findGetPhyAddrIn(groupOp, body->getArgument(argNumber));
+}
+
+struct EraseUnusedGroupResults : public OpRewritePattern<VFGroupOp> {
+    using OpRewritePattern<VFGroupOp>::OpRewritePattern;
+
+    LogicalResult matchAndRewrite(VFGroupOp op, PatternRewriter& rewriter) const override
+    {
+        if (op.getNumResults() == 0)
+            return failure();
+        auto yieldOp = cast<YieldOp>(op.getBody()->getTerminator());
+        SmallVector<OpResult, 4> keptResults;
+        SmallVector<Type, 4> resultTypes;
+        SmallVector<Value, 4> yieldOperands;
+        for (auto [index, result] : llvm::enumerate(op.getResults())) {
+            if (result.use_empty())
+                continue;
+            keptResults.push_back(result);
+            resultTypes.push_back(result.getType());
+            yieldOperands.push_back(yieldOp.getOperand(index));
+        }
+        if (resultTypes.size() == op.getNumResults())
+            return failure();
+
+        auto newOp = rewriter.create<VFGroupOp>(
+            op.getLoc(), resultTypes, op.getInputTensors(), op.getOutputTensors(), op.getTempTensors());
+        rewriter.inlineRegionBefore(op.getRegion(), newOp.getRegion(), newOp.getRegion().end());
+        auto newYield = cast<YieldOp>(newOp.getBody()->getTerminator());
+        rewriter.modifyOpInPlace(newYield, [&] { newYield.getOperandsMutable().assign(yieldOperands); });
+        for (auto [oldResult, newResult] : llvm::zip_equal(keptResults, newOp.getResults()))
+            oldResult.replaceAllUsesWith(newResult);
+        rewriter.eraseOp(op);
+        return success();
+    }
+};
 
 } // namespace
 
 bool VFGroupOp::canReuse(OpOperand& lhsOpnd, OpOperand& rhsOpnd)
 {
     auto groupOp = cast<VFGroupOp>(getOperation());
-    auto lhsOp = findGetPhyAddr(groupOp, lhsOpnd.get().getUsers());
+    auto lhsOp = findGetPhyAddr(groupOp, lhsOpnd);
     if (!lhsOp)
         return false;
-    auto rhsOp = findGetPhyAddr(groupOp, rhsOpnd.get().getUsers());
+    auto rhsOp = findGetPhyAddr(groupOp, rhsOpnd);
     if (!rhsOp)
         return false;
     Value lhs = lhsOp.getResult();
@@ -183,9 +228,7 @@ bool VFGroupOp::canReuse(OpOperand& lhsOpnd, OpOperand& rhsOpnd)
 
 void VFGroupOp::getCanonicalizationPatterns(RewritePatternSet& results, MLIRContext* context)
 {
-    results.add<
-        ascir::EraseEmptyGroup<VFGroupOp, YieldOp>, ascir::EraseUnusedOperands<VFGroupOp, YieldOp>,
-        ascir::EraseUnusedResults<VFGroupOp, YieldOp>>(context);
+    results.add<EraseUnusedGroupResults>(context);
 }
 
 LogicalResult VFGroupOp::verify()

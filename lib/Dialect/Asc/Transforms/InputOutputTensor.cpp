@@ -108,8 +108,7 @@ void createDataCopyIfNeeded(scf::ForOp forOp)
         bool needCopy = false;
         for (auto* tensorWriteOp : tensorWriteOps) {
             for (Operation* tensorReadOp : iterArg.getUsers()) {
-                // TODO: erase check isAncestor after IsolateFronAbove ascvf2::VFGroupOp
-                if (tensorWriteOp == tensorReadOp || tensorWriteOp->isAncestor(tensorReadOp))
+                if (tensorWriteOp == tensorReadOp)
                     continue;
                 if (ascendc::opPrecedes(tensorWriteOp, tensorReadOp, di)) {
                     needCopy = true;

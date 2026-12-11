@@ -27,7 +27,7 @@ class AscVF2_Op<string mnemonic, list<Trait> traits = []> : Op<AscVF2_Dialect, m
   let cppNamespace = "::mlir::ascvf2";
 }
 
-def VFGroupOp : AscVF2_Op<"vf_group", [AffineScope, AttrSizedOperandSegments,
+def VFGroupOp : AscVF2_Op<"vf_group", [AffineScope, AttrSizedOperandSegments, IsolatedFromAbove,
   SingleBlockImplicitTerminator<"::mlir::ascvf2::YieldOp">]> {
   let summary = "Group vector-function operations for fused execution";
   let description = [{

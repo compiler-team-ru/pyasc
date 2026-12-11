@@ -31,75 +31,38 @@ namespace {
 struct ConvertVFGroup : public OpConversionPattern<ascvf2::VFGroupOp> {
     using OpConversionPattern<ascvf2::VFGroupOp>::OpConversionPattern;
 
-    LogicalResult matchAndRewrite(ascvf2::VFGroupOp op, OpAdaptor, ConversionPatternRewriter& rewriter) const override
+    LogicalResult matchAndRewrite(
+        ascvf2::VFGroupOp op, OpAdaptor adaptor, ConversionPatternRewriter& rewriter) const override
     {
-        SmallVector<Type, 4> resultTypes;
-        resultTypes.reserve(op.getNumResults());
-        for (OpResult result : op.getResults()) {
-            Type resultType = typeConverter->convertType(result.getType());
-            if (!resultType)
-                return failure();
-            resultTypes.push_back(resultType);
-        }
-
-        auto newOp = cast<ascvf2::VFGroupOp>(rewriter.cloneWithoutRegions(*op.getOperation()));
+        if (op.getNumResults() != op.getOutputTensors().size())
+            return op.emitOpError("different number of result and outs values");
+        if (failed(rewriter.convertRegionTypes(&op.getRegion(), *typeConverter)))
+            return failure();
+        auto newOp = rewriter.create<ascvf2::VFGroupOp>(
+            op.getLoc(), TypeRange{}, adaptor.getInputTensors(), adaptor.getOutputTensors(), adaptor.getTempTensors());
         rewriter.inlineRegionBefore(op.getRegion(), newOp.getRegion(), newOp.getRegion().end());
-        for (auto [result, resultType] : llvm::zip_equal(newOp.getResults(), resultTypes))
-            result.setType(resultType);
-
-        auto yieldOp = cast<ascvf2::YieldOp>(newOp.getBody()->getTerminator());
-        SmallVector<Value, 4> yieldOperands;
-        yieldOperands.reserve(yieldOp.getNumOperands());
-        for (Value operand : yieldOp.getOperands()) {
-            Value remappedOperand = rewriter.getRemappedValue(operand);
-            if (!remappedOperand)
-                return failure();
-            yieldOperands.push_back(remappedOperand);
-        }
-        for (auto [result, operand] : llvm::zip_equal(newOp.getResults(), yieldOperands)) {
-            if (result.getType() != operand.getType())
-                return op.emitError("cannot convert VF group yield operand type")
-                       << " " << operand.getType() << " to result type " << result.getType();
-        }
-        rewriter.modifyOpInPlace(yieldOp, [&] { yieldOp->setOperands(yieldOperands); });
-        rewriter.replaceOp(op, newOp.getResults());
+        Operation* yieldOp = newOp.getBody()->getTerminator();
+        SmallVector<Value> yieldOperands;
+        if (failed(rewriter.getRemappedValues(yieldOp->getOperands(), yieldOperands)))
+            return failure();
+        rewriter.modifyOpInPlace(yieldOp, [&] { yieldOp->setOperands(ValueRange{}); });
+        rewriter.replaceOp(op, newOp.getOutputTensors());
         return success();
     }
 };
-
-void hoistLocalTensorAutoOps(ascvf2::VFGroupOp group)
-{
-    SmallVector<ascendc::LocalTensorAutoOp, 4> tensors;
-    group.getBody()->walk([&](ascendc::LocalTensorAutoOp tensor) {
-        if (tensor->getNumOperands() == 0)
-            tensors.push_back(tensor);
-    });
-    for (ascendc::LocalTensorAutoOp tensor : llvm::reverse(tensors))
-        tensor->moveBefore(group);
-}
 
 struct LegalizeVFGroupPass : public ascvf2::impl::LegalizeVFGroupBase<LegalizeVFGroupPass> {
     void runOnOperation() override
     {
         func::FuncOp func = getOperation();
-        SmallVector<ascvf2::VFGroupOp, 4> groups;
-        func.walk([&](ascvf2::VFGroupOp group) { groups.push_back(group); });
-        for (ascvf2::VFGroupOp group : groups)
-            hoistLocalTensorAutoOps(group);
-
         ascvf2::RegTypeConverter typeConverter;
         ConversionTarget target(getContext());
-        target.addLegalOp<ascvf2::YieldOp, UnrealizedConversionCastOp>();
         target.addDynamicallyLegalOp<ascvf2::VFGroupOp>([](ascvf2::VFGroupOp op) {
-            return llvm::none_of(
-                       op.getOperands(),
-                       [](Value operand) { return isa<asctile::LocalTensorType>(operand.getType()); }) &&
-                   llvm::none_of(op.getResults(), [](OpResult result) {
-                       return isa<asctile::LocalTensorType>(result.getType());
+            return op.getNumResults() == 0 && llvm::none_of(op.getOperands(), [](Value operand) {
+                       return isa<asctile::LocalTensorType>(operand.getType());
                    });
         });
         target.markUnknownOpDynamicallyLegal([](Operation*) { return true; });
-
         RewritePatternSet patterns(&getContext());
         patterns.add<ConvertVFGroup>(typeConverter, &getContext());
         if (failed(applyPartialConversion(func, target, std::move(patterns))))

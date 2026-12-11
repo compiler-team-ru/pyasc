@@ -10,8 +10,9 @@
 
 // CHECK-LABEL: func.func @outline_constant_and_external_users(%arg0: tensor<128xf32, #asctile.local<UB>>) -> (tensor<128xf32, #asctile.local<UB>>, tensor<128xf32, #asctile.local<UB>>) {
 // CHECK: %cst = arith.constant 2.000000e+00 : f32
-// CHECK: %[[GROUP:.*]]:2 = ascvf2.vf_group {
-// CHECK-NEXT: %[[CALL:.*]]:2 = func.call @outline_constant_and_external_users_vf1(%arg0) : (tensor<128xf32, #asctile.local<UB>>) -> (tensor<128xf32, #asctile.local<UB>>, tensor<128xf32, #asctile.local<UB>>)
+// CHECK: %[[GROUP:.*]]:2 = ascvf2.vf_group ins(%arg0 : tensor<128xf32, #asctile.local<UB>>) {
+// CHECK-NEXT: ^bb0(%[[IN:.*]]: tensor<128xf32, #asctile.local<UB>>):
+// CHECK-NEXT: %[[CALL:.*]]:2 = func.call @outline_constant_and_external_users_vf1(%[[IN]]) : (tensor<128xf32, #asctile.local<UB>>) -> (tensor<128xf32, #asctile.local<UB>>, tensor<128xf32, #asctile.local<UB>>)
 // CHECK-NEXT: ascvf2.yield %[[CALL]]#0, %[[CALL]]#1 : tensor<128xf32, #asctile.local<UB>>, tensor<128xf32, #asctile.local<UB>>
 // CHECK-NEXT: } : tensor<128xf32, #asctile.local<UB>>, tensor<128xf32, #asctile.local<UB>>
 // CHECK-NEXT: return %[[GROUP]]#0, %[[GROUP]]#1 : tensor<128xf32, #asctile.local<UB>>, tensor<128xf32, #asctile.local<UB>>
@@ -24,11 +25,11 @@ func.func @outline_constant_and_external_users(%arg0: tensor<128xf32, #asctile.l
 }
 
 // CHECK-LABEL: func.func @outline_groups_split_by_call(%arg0: tensor<128xf32, #asctile.local<UB>>) -> tensor<128xf32, #asctile.local<UB>> {
-// CHECK: ascvf2.vf_group {
+// CHECK: ascvf2.vf_group ins(%arg0 : tensor<128xf32, #asctile.local<UB>>) {
 // CHECK: func.call @outline_groups_split_by_call_vf1(
 // CHECK: ascvf2.yield
 // CHECK: %[[SPLIT:.*]] = call @split
-// CHECK: ascvf2.vf_group {
+// CHECK: ascvf2.vf_group ins(%[[SPLIT]] : tensor<128xf32, #asctile.local<UB>>) {
 // CHECK: func.call @outline_groups_split_by_call_vf2(
 // CHECK: ascvf2.yield
 func.func @outline_groups_split_by_call(%arg0: tensor<128xf32, #asctile.local<UB>>) -> tensor<128xf32, #asctile.local<UB>> {
@@ -41,7 +42,7 @@ func.func @outline_groups_split_by_call(%arg0: tensor<128xf32, #asctile.local<UB
 }
 
 // CHECK-LABEL: func.func @outline_elementwise_with_reduction_sink(%arg0: tensor<128xf32, #asctile.local<UB>>, %arg1: tensor<128xf32, #asctile.local<UB>>) -> tensor<1xf32, #asctile.local<UB>> {
-// CHECK: ascvf2.vf_group {
+// CHECK: ascvf2.vf_group ins(
 // CHECK: func.call @outline_elementwise_with_reduction_sink_vf1(
 // CHECK: ascvf2.yield
 func.func @outline_elementwise_with_reduction_sink(%arg0: tensor<128xf32, #asctile.local<UB>>, %arg1: tensor<128xf32, #asctile.local<UB>>) -> tensor<1xf32, #asctile.local<UB>> {
@@ -51,7 +52,7 @@ func.func @outline_elementwise_with_reduction_sink(%arg0: tensor<128xf32, #ascti
 }
 
 // CHECK-LABEL: func.func @outline_reduction_with_broadcast_prefix(%arg0: tensor<1x128xf32, #asctile.local<UB>>) -> tensor<1x128xf32, #asctile.local<UB>> {
-// CHECK: ascvf2.vf_group {
+// CHECK: ascvf2.vf_group ins(
 // CHECK: func.call @outline_reduction_with_broadcast_prefix_vf1(
 // CHECK: ascvf2.yield
 func.func @outline_reduction_with_broadcast_prefix(%arg0: tensor<1x128xf32, #asctile.local<UB>>) -> tensor<1x128xf32, #asctile.local<UB>> {
@@ -91,7 +92,7 @@ func.func @do_not_outline_reduction_without_producer(%arg0: tensor<128xf32, #asc
 }
 
 // CHECK-LABEL: func.func @outline_keep_dims_reduction_with_broadcast(%arg0: tensor<2x128xf32, #asctile.local<UB>>) -> tensor<2x128xf32, #asctile.local<UB>> {
-// CHECK: ascvf2.vf_group {
+// CHECK: ascvf2.vf_group ins(
 // CHECK: func.call @outline_keep_dims_reduction_with_broadcast_vf1(
 // CHECK: ascvf2.yield
 func.func @outline_keep_dims_reduction_with_broadcast(%arg0: tensor<2x128xf32, #asctile.local<UB>>) -> tensor<2x128xf32, #asctile.local<UB>> {
@@ -126,7 +127,7 @@ func.func @outline_reduction_min_with_broadcast_prefix(%arg0: tensor<1x128xf32, 
 }
 
 // CHECK-LABEL: func.func @outline_cast_chain(%arg0: tensor<128xf32, #asctile.local<UB>>, %arg1: tensor<128xf32, #asctile.local<UB>>) -> tensor<128xf16, #asctile.local<UB>> {
-// CHECK: ascvf2.vf_group {
+// CHECK: ascvf2.vf_group ins(
 // CHECK: func.call @outline_cast_chain_vf1(
 // CHECK: ascvf2.yield
 func.func @outline_cast_chain(%arg0: tensor<128xf32, #asctile.local<UB>>, %arg1: tensor<128xf32, #asctile.local<UB>>) -> tensor<128xf16, #asctile.local<UB>> {

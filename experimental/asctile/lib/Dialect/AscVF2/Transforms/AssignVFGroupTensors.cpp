@@ -10,15 +10,11 @@
 
 #include "asctile/Dialect/AscVF2/IR/AscVF2.h"
 #include "asctile/Dialect/AscVF2/Transforms/Passes.h"
-#include "asctile/Dialect/AscendC/Utils/Utils.h"
 
 #include "ascir/Dialect/Asc/IR/Asc.h"
-#include "ascir/Dialect/Asc/Utils/Utils.h"
-#include "ascir/Dialect/EmitAsc/IR/EmitAsc.h"
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
-#include "mlir/IR/Dominance.h"
-#include "mlir/Transforms/RegionUtils.h"
+#include "mlir/Interfaces/SideEffectInterfaces.h"
 
 namespace mlir {
 namespace ascvf2 {
@@ -31,123 +27,56 @@ using namespace mlir;
 
 namespace {
 
-Value resolveLocalTensor(Value address)
+ascendc::LocalTensorAutoOp resolveAllocation(Value value)
 {
-    if (isa<ascendc::LocalTensorType>(address.getType()))
-        return address;
-    while (Operation* operation = address.getDefiningOp()) {
-        if (auto pointer = dyn_cast<emitasc::PtrOffsetOp>(operation)) {
-            address = pointer.getBase();
-            continue;
-        }
-        if (auto phyAddr = dyn_cast<ascendc::LocalTensorGetPhyAddrV2Op>(operation))
-            return phyAddr.getTensor();
-        return {};
+    while (Operation* definingOp = value.getDefiningOp()) {
+        if (auto alloc = dyn_cast<ascendc::LocalTensorAutoOp>(definingOp))
+            return alloc;
+        if (definingOp->getNumOperands() != 1 ||
+            !isa<UnrealizedConversionCastOp, ascendc::LocalTensorReinterpretCastOp>(definingOp))
+            return {};
+        value = definingOp->getOperand(0);
     }
     return {};
 }
 
-SmallVector<OpOperand*> collectUses(Value tensor)
+void assignGroupTensors(ascvf2::VFGroupOp group)
 {
-    if (auto tensorOp = ascendc::getAllocationRoot(tensor))
-        return ascendc::collectAllUses(tensorOp);
-    SmallVector<OpOperand*> uses;
-    llvm::transform(tensor.getUses(), std::back_inserter(uses), [](OpOperand& use) { return &use; });
-    return uses;
-}
-
-bool isUsedAfterGroup(Value tensor, ascvf2::VFGroupOp group, DominanceInfo& dominance)
-{
-    return llvm::any_of(collectUses(tensor), [&](OpOperand* use) {
-        Operation* user = use->getOwner();
-        return !group->isAncestor(user) && ascendc::opPrecedes(group, user, dominance);
+    SmallVector<ascendc::LocalTensorAutoOp, 4> tensors;
+    group.getBody()->walk([&](ascendc::LocalTensorAutoOp tensor) {
+        if (tensor->getNumOperands() == 0)
+            tensors.push_back(tensor);
     });
-}
+    if (tensors.empty())
+        return;
 
-LogicalResult assignGroupTensors(ascvf2::VFGroupOp group)
-{
-    if (group.getNumResults() != 0)
-        return group.emitOpError("cannot assign tensors to a group with remaining results");
+    Block* body = group.getBody();
+    auto yield = cast<ascvf2::YieldOp>(body->getTerminator());
 
-    SetVector<Value> capturedValues;
-    getUsedValuesDefinedAbove(group.getRegion(), group.getRegion(), capturedValues);
+    SmallVector<ascendc::LocalTensorAutoOp, 4> outputs;
+    for (Value opnd : yield.getOperands())
+        if (auto alloc = resolveAllocation(opnd))
+            outputs.push_back(alloc);
+    SmallVector<ascendc::LocalTensorAutoOp, 4> temporaries;
+    for (ascendc::LocalTensorAutoOp tensor : llvm::reverse(tensors))
+        if (!llvm::is_contained(outputs, tensor))
+            temporaries.push_back(tensor);
 
-    DenseSet<Value> readTensors;
-    DenseSet<Value> writtenTensors;
-    group->walk([&](Operation* operation) {
-        if (operation == group.getOperation())
-            return;
-        if (auto load = dyn_cast<ascendc::DataCopyLoadOp>(operation)) {
-            if (Value tensor = resolveLocalTensor(load.getSrc()))
-                readTensors.insert(tensor);
-            return;
-        }
-        if (auto load = dyn_cast<ascendc::LoadUnAlignPreOp>(operation)) {
-            if (Value tensor = resolveLocalTensor(load.getSrc()))
-                readTensors.insert(tensor);
-            return;
-        }
-        if (auto load = dyn_cast<ascendc::LoadUnAlignOp>(operation)) {
-            if (Value tensor = resolveLocalTensor(load.getSrc()))
-                readTensors.insert(tensor);
-            return;
-        }
-        if (auto store = dyn_cast<ascendc::DataCopyStoreOp>(operation)) {
-            if (Value tensor = resolveLocalTensor(store.getDst()))
-                writtenTensors.insert(tensor);
-            return;
-        }
-        if (auto store = dyn_cast<ascendc::StoreUnAlignOp>(operation)) {
-            if (Value tensor = resolveLocalTensor(store.getDst()))
-                writtenTensors.insert(tensor);
-            return;
-        }
-        if (auto store = dyn_cast<ascendc::StoreUnAlignPostOp>(operation)) {
-            if (Value tensor = resolveLocalTensor(store.getDst()))
-                writtenTensors.insert(tensor);
-            return;
-        }
-        if (auto source = dyn_cast<ascendc::OpWithSrc>(operation)) {
-            for (Value address : source.getSrcTensors()) {
-                if (Value tensor = resolveLocalTensor(address))
-                    readTensors.insert(tensor);
-            }
-        }
-        if (auto destination = dyn_cast<ascendc::OpWithDst>(operation)) {
-            for (Value address : destination.getDstTensors()) {
-                if (Value tensor = resolveLocalTensor(address))
-                    writtenTensors.insert(tensor);
-            }
-        }
-    });
-
-    DominanceInfo dominance;
-    SmallVector<Value, 4> inputTensors;
-    SmallVector<Value, 4> outputTensors;
-    SmallVector<Value, 4> temporaryTensors;
-    for (Value tensor : llvm::map_range(capturedValues, resolveLocalTensor)) {
-        if (!tensor)
-            continue;
-        if (!isa<ascendc::LocalTensorType>(tensor.getType()))
-            continue;
-        bool isRead = readTensors.contains(tensor);
-        bool isWritten = writtenTensors.contains(tensor);
-        bool isUsedAfter = isUsedAfterGroup(tensor, group, dominance);
-        if (isRead && (!isWritten || isUsedAfter))
-            inputTensors.push_back(tensor);
-        if (!isWritten)
-            continue;
-        if (isUsedAfter) {
-            outputTensors.push_back(tensor);
-        } else {
-            temporaryTensors.push_back(tensor);
-        }
+    auto escape = [&](ascendc::LocalTensorAutoOp tensor, Value argument) {
+        tensor.getResult().replaceUsesWithIf(
+            argument, [&](OpOperand& use) { return group->isProperAncestor(use.getOwner()); });
+    };
+    for (ascendc::LocalTensorAutoOp tensor : outputs) {
+        tensor->moveBefore(group);
+        group.getOutputTensorsMutable().append(tensor.getResult());
+        unsigned position = group.getInputTensors().size() + group.getOutputTensors().size() - 1;
+        escape(tensor, body->insertArgument(position, tensor.getType(), tensor.getLoc()));
     }
-
-    group.getInputTensorsMutable().assign(inputTensors);
-    group.getOutputTensorsMutable().assign(outputTensors);
-    group.getTempTensorsMutable().assign(temporaryTensors);
-    return success();
+    for (ascendc::LocalTensorAutoOp tensor : temporaries) {
+        tensor->moveBefore(group);
+        group.getTempTensorsMutable().append(tensor.getResult());
+        escape(tensor, body->addArgument(tensor.getType(), tensor.getLoc()));
+    }
 }
 
 struct AssignVFGroupTensorsPass : public ascvf2::impl::AssignVFGroupTensorsBase<AssignVFGroupTensorsPass> {
@@ -155,12 +84,8 @@ struct AssignVFGroupTensorsPass : public ascvf2::impl::AssignVFGroupTensorsBase<
     {
         SmallVector<ascvf2::VFGroupOp, 4> groups;
         getOperation()->walk([&](ascvf2::VFGroupOp group) { groups.push_back(group); });
-        for (ascvf2::VFGroupOp group : groups) {
-            if (failed(assignGroupTensors(group))) {
-                signalPassFailure();
-                return;
-            }
-        }
+        for (ascvf2::VFGroupOp group : groups)
+            assignGroupTensors(group);
     }
 };
 

@@ -9,8 +9,9 @@
 // RUN: asctile-opt -ascvf2-wrap-vec-scope -verify-diagnostics %s
 func.func @reject_group_with_results(%vector: vector<4xf32>) -> vector<4xf32> {
   // expected-error@+1 {{'ascvf2.vf_group' op cannot wrap a group with remaining results}}
-  %result = ascvf2.vf_group {
-    ascvf2.yield %vector : vector<4xf32>
+  %result = ascvf2.vf_group ins(%vector : vector<4xf32>) {
+  ^bb0(%arg0: vector<4xf32>):
+    ascvf2.yield %arg0 : vector<4xf32>
   } : vector<4xf32>
   return %result : vector<4xf32>
 }
