@@ -9,42 +9,45 @@
 // RUN: asctile-opt -ascvf2-shrink-vf-signature %s | FileCheck %s
 
 // CHECK-LABEL: func.func @remove_unused_leading_middle_and_trailing_results(%arg0: tensor<32x32xf32, #asctile.local<UB>>, %arg1: tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) {
-// CHECK: %0:3 = ascvf2.vf_group {
-// CHECK: %1:3 = func.call @shrink_vf(%arg0, %arg1) : (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>)
+// CHECK: %0:3 = ascvf2.vf_group ins(%arg0, %arg1 : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) {
+// CHECK: %1:3 = func.call @shrink_vf(%arg2, %arg3) : (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>)
 // CHECK: ascvf2.yield %1#0, %1#1, %1#2 : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>
 // CHECK: } : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>
 // CHECK: return %0#0, %0#1, %0#2 : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>
 func.func @remove_unused_leading_middle_and_trailing_results(%arg0: tensor<32x32xf32, #asctile.local<UB>>, %arg1: tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) {
-  %group:3 = ascvf2.vf_group {
-    %call:5 = func.call @shrink_vf(%arg0, %arg1) : (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>)
+  %group:3 = ascvf2.vf_group ins(%arg0, %arg1 : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) {
+  ^bb0(%arg2: tensor<32x32xf32, #asctile.local<UB>>, %arg3: tensor<32x32xf32, #asctile.local<UB>>):
+    %call:5 = func.call @shrink_vf(%arg2, %arg3) : (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>)
     ascvf2.yield %call#0, %call#3, %call#4 : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>
   } : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>
   return %group#0, %group#1, %group#2 : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>
 }
 
 // CHECK-LABEL: func.func @keep_all_used_results(%arg0: tensor<32x32xf32, #asctile.local<UB>>, %arg1: tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) {
-// CHECK: %0:3 = ascvf2.vf_group {
-// CHECK: %1:3 = func.call @keep_all(%arg0, %arg1) : (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>)
+// CHECK: %0:3 = ascvf2.vf_group ins(%arg0, %arg1 : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) {
+// CHECK: %1:3 = func.call @keep_all(%arg2, %arg3) : (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>)
 // CHECK: ascvf2.yield %1#0, %1#1, %1#2 : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>
 // CHECK: } : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>
 // CHECK: return %0#0, %0#1, %0#2 : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>
 func.func @keep_all_used_results(%arg0: tensor<32x32xf32, #asctile.local<UB>>, %arg1: tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) {
-  %group:3 = ascvf2.vf_group {
-    %call:3 = func.call @keep_all(%arg0, %arg1) : (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>)
+  %group:3 = ascvf2.vf_group ins(%arg0, %arg1 : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) {
+  ^bb0(%arg2: tensor<32x32xf32, #asctile.local<UB>>, %arg3: tensor<32x32xf32, #asctile.local<UB>>):
+    %call:3 = func.call @keep_all(%arg2, %arg3) : (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>)
     ascvf2.yield %call#0, %call#1, %call#2 : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>
   } : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>
   return %group#0, %group#1, %group#2 : tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>
 }
 
 // CHECK-LABEL: func.func @ignore_non_vector_function_call(%arg0: tensor<32x32xf32, #asctile.local<UB>>) -> tensor<32x32xf32, #asctile.local<UB>> {
-// CHECK: %0 = ascvf2.vf_group {
-// CHECK: %1:2 = func.call @non_vector(%arg0) : (tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>)
+// CHECK: %0 = ascvf2.vf_group ins(%arg0 : tensor<32x32xf32, #asctile.local<UB>>) {
+// CHECK: %1:2 = func.call @non_vector(%arg1) : (tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>)
 // CHECK: ascvf2.yield %1#0 : tensor<32x32xf32, #asctile.local<UB>>
 // CHECK: } : tensor<32x32xf32, #asctile.local<UB>>
 // CHECK: return %0 : tensor<32x32xf32, #asctile.local<UB>>
 func.func @ignore_non_vector_function_call(%arg0: tensor<32x32xf32, #asctile.local<UB>>) -> tensor<32x32xf32, #asctile.local<UB>> {
-  %group = ascvf2.vf_group {
-    %call:2 = func.call @non_vector(%arg0) : (tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>)
+  %group = ascvf2.vf_group ins(%arg0 : tensor<32x32xf32, #asctile.local<UB>>) {
+  ^bb0(%arg1: tensor<32x32xf32, #asctile.local<UB>>):
+    %call:2 = func.call @non_vector(%arg1) : (tensor<32x32xf32, #asctile.local<UB>>) -> (tensor<32x32xf32, #asctile.local<UB>>, tensor<32x32xf32, #asctile.local<UB>>)
     ascvf2.yield %call#0 : tensor<32x32xf32, #asctile.local<UB>>
   } : tensor<32x32xf32, #asctile.local<UB>>
   return %group : tensor<32x32xf32, #asctile.local<UB>>

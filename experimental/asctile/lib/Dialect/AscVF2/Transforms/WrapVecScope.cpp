@@ -32,9 +32,15 @@ LogicalResult wrapInVecScope(ascvf2::VFGroupOp group)
         return group.emitOpError("cannot wrap a group with remaining results");
     auto yield = cast<ascvf2::YieldOp>(group.getBody()->getTerminator());
 
+    Block* body = group.getBody();
+    for (auto [argument, operand] : llvm::zip_equal(body->getArguments(), group->getOperands())) {
+        argument.replaceAllUsesWith(operand);
+    }
+    body->eraseArguments(0, body->getNumArguments());
+
     OpBuilder builder(group);
     auto vecScope = builder.create<emitasc::VecScopeOp>(group.getLoc());
-    group.getBody()->moveBefore(&vecScope.getRegion(), vecScope.getRegion().end());
+    body->moveBefore(&vecScope.getRegion(), vecScope.getRegion().end());
     yield.erase();
     builder.setInsertionPointToEnd(vecScope.getBody());
     builder.create<emitasc::YieldOp>(group.getLoc());

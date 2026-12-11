@@ -18,6 +18,7 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/IRMapping.h"
 #include "mlir/IR/SymbolTable.h"
+#include "mlir/Interfaces/SideEffectInterfaces.h"
 
 namespace mlir {
 namespace ascvf2 {
@@ -51,6 +52,24 @@ SmallVector<SmallVector<Operation*>> findConsecutiveOperations(Block* block)
     return chains;
 }
 
+bool collectCloneClosure(
+    Value value, const DenseSet<Operation*>& groupedOperations, const SetVector<Value>& escapedTensors,
+    DenseSet<Value>& availableValues, SetVector<Operation*>& clonedOperations)
+{
+    if (availableValues.contains(value) || escapedTensors.contains(value))
+        return true;
+    Operation* definingOp = value.getDefiningOp();
+    if (!definingOp || groupedOperations.contains(definingOp) || !isPure(definingOp))
+        return false;
+    for (Value operand : definingOp->getOperands())
+        if (!collectCloneClosure(operand, groupedOperations, escapedTensors, availableValues, clonedOperations))
+            return false;
+    for (Value result : definingOp->getResults())
+        availableValues.insert(result);
+    clonedOperations.insert(definingOp);
+    return true;
+}
+
 LogicalResult outlineOperations(
     ArrayRef<Operation*> operations, SmallVector<Value>& outputs, DenseMap<Operation*, unsigned>& functionCounters)
 {
@@ -61,19 +80,26 @@ LogicalResult outlineOperations(
         return lastOp->emitError("VF group must be contained in a module function");
 
     DenseSet<Operation*> operationSet(operations.begin(), operations.end());
-    SetVector<Value> inputs;
-    SetVector<Operation*> constantOperations;
+    SetVector<Value> escapedTensors;
+    SetVector<Value> capturedValues;
     for (auto* op : operations) {
         for (Value operand : op->getOperands()) {
             auto* definingOp = operand.getDefiningOp();
             if (definingOp && operationSet.contains(definingOp))
                 continue;
-            if (isa_and_nonnull<arith::ConstantOp>(definingOp)) {
-                constantOperations.insert(definingOp);
-                continue;
-            }
-            inputs.insert(operand);
+            if (isa<asctile::LocalTensorType>(operand.getType()))
+                escapedTensors.insert(operand);
+            else
+                capturedValues.insert(operand);
         }
+    }
+
+    SetVector<Operation*> clonedOperations;
+    DenseSet<Value> availableValues;
+    for (Value value : capturedValues) {
+        if (!collectCloneClosure(value, operationSet, escapedTensors, availableValues, clonedOperations))
+            return lastOp->emitError("cannot isolate captured value of type ")
+                   << value.getType() << " inside a VF group";
     }
 
     SmallVector<Type> resultTypes;
@@ -87,7 +113,7 @@ LogicalResult outlineOperations(
     } while (SymbolTable::lookupSymbolIn(module, functionName));
 
     auto functionType = FunctionType::get(
-        lastOp->getContext(), ValueRange(inputs.getArrayRef()).getTypes(), ValueRange(outputs).getTypes());
+        lastOp->getContext(), ValueRange(escapedTensors.getArrayRef()).getTypes(), ValueRange(outputs).getTypes());
     OpBuilder moduleBuilder(module.getBody(), module.getBody()->end());
     auto loc = moduleBuilder.getUnknownLoc();
     auto vectorFunction = moduleBuilder.create<func::FuncOp>(loc, functionName, functionType);
@@ -98,12 +124,11 @@ LogicalResult outlineOperations(
     OpBuilder functionBuilder(functionBody, functionBody->end());
 
     IRMapping mapping;
-    for (auto [input, argument] : llvm::zip_equal(inputs.getArrayRef(), vectorFunction.getArguments()))
+    for (auto [input, argument] : llvm::zip_equal(escapedTensors.getArrayRef(), vectorFunction.getArguments()))
         mapping.map(input, argument);
-    for (Operation* constantOperation : constantOperations) {
-        Operation* clonedConstant = functionBuilder.clone(*constantOperation);
-        for (auto [result, clonedResult] :
-             llvm::zip_equal(constantOperation->getResults(), clonedConstant->getResults()))
+    for (Operation* clonedOperation : clonedOperations) {
+        Operation* cloned = functionBuilder.clone(*clonedOperation, mapping);
+        for (auto [result, clonedResult] : llvm::zip_equal(clonedOperation->getResults(), cloned->getResults()))
             mapping.map(result, clonedResult);
     }
 
@@ -116,10 +141,13 @@ LogicalResult outlineOperations(
     functionBuilder.create<func::ReturnOp>(loc, returnValues);
 
     OpBuilder builder(lastOp);
-    auto groupOp = builder.create<ascvf2::VFGroupOp>(loc, resultTypes, ValueRange{}, ValueRange{}, ValueRange{});
+    auto groupOp =
+        builder.create<ascvf2::VFGroupOp>(loc, resultTypes, escapedTensors.getArrayRef(), ValueRange{}, ValueRange{});
     Block& groupBlock = groupOp.getRegion().emplaceBlock();
+    for (Value tensor : escapedTensors)
+        groupBlock.addArgument(tensor.getType(), loc);
     builder.setInsertionPointToEnd(&groupBlock);
-    auto callOp = builder.create<func::CallOp>(loc, vectorFunction, inputs.getArrayRef());
+    auto callOp = builder.create<func::CallOp>(loc, vectorFunction, groupBlock.getArguments());
 
     builder.create<ascvf2::YieldOp>(loc, callOp.getResults());
 

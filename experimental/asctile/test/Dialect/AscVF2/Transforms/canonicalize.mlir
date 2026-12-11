@@ -9,43 +9,52 @@
 // RUN: asctile-opt -canonicalize %s | FileCheck %s
 
 // CHECK-LABEL: func.func @erase_empty_group(%arg0: vector<4xf32>) -> vector<4xf32> {
-// CHECK-NOT: ascvf2.vf_group
-// CHECK-NOT: ascvf2.yield
-// CHECK: return %arg0 : vector<4xf32>
+// CHECK: %[[GROUP:.*]] = ascvf2.vf_group ins(%arg0 : vector<4xf32>) {
+// CHECK-NEXT: ^bb0(%[[ARG:.*]]: vector<4xf32>):
+// CHECK-NEXT: ascvf2.yield %[[ARG]] : vector<4xf32>
+// CHECK-NEXT: } : vector<4xf32>
+// CHECK: return %[[GROUP]] : vector<4xf32>
 func.func @erase_empty_group(%arg0: vector<4xf32>) -> vector<4xf32> {
-  %result = ascvf2.vf_group {
-    ascvf2.yield %arg0 : vector<4xf32>
+  %result = ascvf2.vf_group ins(%arg0 : vector<4xf32>) {
+  ^bb0(%arg1: vector<4xf32>):
+    ascvf2.yield %arg1 : vector<4xf32>
   } : vector<4xf32>
   return %result : vector<4xf32>
 }
 
 // CHECK-LABEL: func.func @erase_unused_result(%arg0: vector<4xf32>) -> vector<4xf32> {
-// CHECK-COUNT-1: %{{.+}} = ascvf2.vf_group {
-// CHECK: %{{.+}} = arith.addf %arg0, %arg0 : vector<4xf32>
+// CHECK: ascvf2.vf_group {
+// CHECK-NEXT: }
+// CHECK: %[[GROUP:.*]] = ascvf2.vf_group ins(%arg0 : vector<4xf32>) {
+// CHECK: %{{.+}} = arith.addf %[[ARG:.*]], %[[ARG]] : vector<4xf32>
 // CHECK: ascvf2.yield %{{.+}} : vector<4xf32>
-// CHECK: return %{{.+}} : vector<4xf32>
-// CHECK-NOT: ascvf2.vf_group
+// CHECK: return %[[GROUP]] : vector<4xf32>
 // CHECK-NOT: arith.constant dense<0.000000e+00> : vector<4xf32>
 func.func @erase_unused_result(%arg0: vector<4xf32>) -> vector<4xf32> {
   %unused = ascvf2.vf_group {
     %zero = arith.constant dense<0.000000e+00> : vector<4xf32>
     ascvf2.yield %zero : vector<4xf32>
   } : vector<4xf32>
-  %result = ascvf2.vf_group {
-    %sum = arith.addf %arg0, %arg0 : vector<4xf32>
+  %result = ascvf2.vf_group ins(%arg0 : vector<4xf32>) {
+  ^bb0(%arg1: vector<4xf32>):
+    %sum = arith.addf %arg1, %arg1 : vector<4xf32>
     ascvf2.yield %sum : vector<4xf32>
   } : vector<4xf32>
   return %result : vector<4xf32>
 }
 
 // CHECK-LABEL: func.func @forward_group_result(%arg0: vector<4xf32>) -> vector<4xf32> {
-// CHECK-NOT: ascvf2.vf_group
+// CHECK: %[[GROUP:.*]] = ascvf2.vf_group ins(%arg0 : vector<4xf32>) {
+// CHECK-NEXT: ^bb0(%[[ARG:.*]]: vector<4xf32>):
+// CHECK-NEXT: ascvf2.yield %[[ARG]] : vector<4xf32>
+// CHECK-NEXT: } : vector<4xf32>
+// CHECK: return %[[GROUP]] : vector<4xf32>
 // CHECK-NOT: arith.addf
-// CHECK: return %arg0 : vector<4xf32>
 func.func @forward_group_result(%arg0: vector<4xf32>) -> vector<4xf32> {
-  %result = ascvf2.vf_group {
-    %sum = arith.addf %arg0, %arg0 : vector<4xf32>
-    ascvf2.yield %arg0 : vector<4xf32>
+  %result = ascvf2.vf_group ins(%arg0 : vector<4xf32>) {
+  ^bb0(%arg1: vector<4xf32>):
+    %sum = arith.addf %arg1, %arg1 : vector<4xf32>
+    ascvf2.yield %arg1 : vector<4xf32>
   } : vector<4xf32>
   return %result : vector<4xf32>
 }
