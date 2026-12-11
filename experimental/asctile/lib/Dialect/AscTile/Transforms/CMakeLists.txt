@@ -20,12 +20,14 @@ add_mlir_dialect_library(AscTileTransforms
   MarkMatmulAccWithBias.cpp
   MarkMatmulScale.cpp
   MarkReuseSource.cpp
+  MarkScheduleTask.cpp
   MergeCVGroups.cpp
   PrepareCVStrategy.cpp
   PromotePureOps.cpp
   PropagateBufferLoc.cpp
   ReplaceFp8Ops.cpp
   ResolveAutoLocation.cpp
+  ScheduleOOOExecution.cpp
   SplitCubeLoad.cpp
   TransformMathOps.cpp
   TransformStoreFixpipe.cpp

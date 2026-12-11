@@ -314,6 +314,7 @@ void bindType(py::module& m)
         .def("dump", &Type::dump)
         .def("is_integer", [](Type& self) -> bool { return self.isInteger(); })
         .def("is_index", &Type::isIndex)
+        .def("get_int_or_float_bit_width", &Type::getIntOrFloatBitWidth)
         .def(
             "get_py_name",
             [](Type& self) -> std::optional<std::string> {

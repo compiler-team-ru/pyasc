@@ -14,6 +14,8 @@ from asc._C import ir, passes
 from asc._C.libpyasc import asctile
 from asc.runtime.compiler import CompileOptions as CompileOptionsBase, Compiler as CompilerBase, CompilationArch
 
+from .ooo_scheduler.driver import make_solve_callback
+
 
 @dataclass
 class CompileOptions(CompileOptionsBase):
@@ -68,6 +70,24 @@ class CompileOptions(CompileOptionsBase):
     ``1`` Enable the feature, use a legacy implementation (recommended)
     ``2`` Enable the feature, use a modern implementation
     ===== ======
+    """
+
+    ooo_scheduler: bool = False
+    """
+    Enable automatic pipelining of tile loops via an out-of-order(OOO) execution scheduler
+
+    The auto-scheduler solves modulo schedules: loops whose body consists solely of schedulable
+    operations are pipelined across iterations, picking the initiation interval and per-buffer ring
+    depths under the on-chip memory capacities. Loops with unsupported operations are left unchanged.
+    Requires the Z3 solver: ``python3 -m pip install z3-solver``.
+    """
+
+    schedule_num_stages: int = 8
+    """
+    Maximum pipeline depth for the auto-scheduler.
+
+    Limits the ring buffer versions offered to the solver. Larger depths can lower the initiation
+    interval at the cost of on-chip memory.
     """
 
 
@@ -145,6 +165,11 @@ class Compiler(CompilerBase):
         if not self.options.debug:
             asctile.passes.ascendc.add_remove_debug_ops(pm)
         asctile.passes.asclower.add_expand_math(pm)
+        if self.options.ooo_scheduler:
+            solve_callback = make_solve_callback(self.arch.value, self.options.schedule_num_stages,
+                                                 self.options.reuse_alloc)
+            asctile.passes.asctile.add_mark_schedule_task(pm)
+            asctile.passes.asctile.add_schedule_ooo_execution(pm, solve_callback)
         if self.options.vf_fusion == 2:
             asctile.passes.ascvf2.add_outline_vf_group(pm)
             asctile.passes.common.add_canonicalizer(pm)
