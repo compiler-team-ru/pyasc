@@ -14,7 +14,7 @@ from ..helpers import parametrize_is_static
 from . import FullLoad, Transpose, run_matmul_v3_test
 
 test_cases = [
-    (None, (1500, 1669, 113, 256, 256, 128, 256, 256, 32), torch.float32, Transpose.NONE, Transpose.L0, FullLoad.NONE,
+    (None, (1500, 1669, 113, 192, 256, 128, 192, 256, 32), torch.float32, Transpose.NONE, Transpose.L0, FullLoad.NONE,
      False, (1, 1, 1, 2, 2)),
     (None, (45000, 92, 32, 336, 96, 32, 336, 96, 16), torch.float32, Transpose.NONE, Transpose.L0, FullLoad.B, False,
      (1, 1, 1, 2, 2)),
@@ -29,7 +29,7 @@ test_cases = [
     (None, (49500, 144, 128, 224, 144, 64, 224, 144, 16), torch.float32, Transpose.NONE, Transpose.L0, FullLoad.B,
      False, (1, 1, 1, 2, 2)),
     (None, (192000, 66, 64, 400, 80, 64, 400, 80, 16), torch.float32, Transpose.NONE, Transpose.NONE, FullLoad.B, False,
-     (1, 1, 1, 2, 2)),
+     (1, 1, 1, 2, 2)), 
     (None, (250000, 120, 145, 256, 128, 64, 256, 128, 16), torch.float32, Transpose.NONE, Transpose.NONE, FullLoad.B,
      False, (1, 1, 1, 2, 2)),
     (None, (96000, 104, 64, 288, 112, 64, 288, 112, 16), torch.float32, Transpose.NONE, Transpose.L0, FullLoad.B, False,
@@ -52,7 +52,7 @@ test_cases = [
      False, (1, 1, 1, 2, 2)),
     (None, (4096, 13664, 32, 256, 256, 32, 256, 256, 32), torch.float16, Transpose.L0, Transpose.NONE, FullLoad.NONE,
      False, (1, 1, 1, 2, 2)),
-    (None, (4800, 2864, 128, 320, 192, 64, 320, 192, 16), torch.float32, Transpose.NONE, Transpose.NONE, FullLoad.NONE,
+    (None, (4800, 2864, 128, 304, 192, 64, 304, 192, 16), torch.float32, Transpose.NONE, Transpose.NONE, FullLoad.NONE,
      False, (1, 1, 1, 2, 2)),
 ]
 
