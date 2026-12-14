@@ -34,6 +34,19 @@ def BufferizeLoopResult : Pass<"ascvf2-bufferize-loop-result", "func::FuncOp"> {
   let dependentDialects = ["ascendc::AscendCDialect"];
 }
 
+def CollapseTransferView : Pass<"ascvf2-collapse-transfer-view", "func::FuncOp"> {
+  let summary = "Collapse transfer reads through reinterpret cast views";
+  let description = [{
+    Rewrites vector.transfer_read operations that access memory through a static memref.reinterpret_cast view into
+    reads on the pre-view buffer. The view must only add unit dimensions to the pre-view shape, and the read must be
+    rank-1, fully in bounds, and use a minor identity or broadcast permutation map. Read indices are projected onto the
+    pre-view dimensions; unit dimensions added by the view are dropped because an in-bounds read addresses them with a
+    zero index. The pass runs in AscVF2 vector functions.
+  }];
+  let constructor = "mlir::ascvf2::createCollapseTransferViewPass()";
+  let dependentDialects = ["vector::VectorDialect"];
+}
+
 def DispatchVFFusion2 : Pass<"ascvf2-dispatch-vf-fusion", "ModuleOp"> {
   let summary = "Inserts LocalMemBarOp synchronization barriers at required points of vector functions";
   let description = [{

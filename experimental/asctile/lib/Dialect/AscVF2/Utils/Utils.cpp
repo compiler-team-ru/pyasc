@@ -66,6 +66,32 @@ bool isSupportedBroadcastOperation(Operation* op)
         [](auto dimensions) { return std::get<0>(dimensions) == std::get<1>(dimensions); });
 }
 
+bool addsOnlyUnitDimensions(asctile::LocalTensorType srcType, asctile::LocalTensorType dstType)
+{
+    if (dstType.getRank() <= srcType.getRank())
+        return false;
+    ArrayRef<int64_t> srcShape = srcType.getShape();
+    size_t srcDimension = 0;
+    for (int64_t dstDimension : dstType.getShape()) {
+        if (srcDimension < srcShape.size() && srcShape[srcDimension] == dstDimension) {
+            ++srcDimension;
+        } else if (dstDimension != 1) {
+            return false;
+        }
+    }
+    return srcDimension == srcShape.size();
+}
+
+bool isReshapeForBroadcastOperation(Operation* op)
+{
+    auto reshapeOp = dyn_cast<asctile::ReshapeOp>(op);
+    if (!reshapeOp || !reshapeOp.getResult().hasOneUse())
+        return false;
+    if (!addsOnlyUnitDimensions(reshapeOp.getIn().getType(), reshapeOp.getType()))
+        return false;
+    return isSupportedBroadcastOperation(*reshapeOp->user_begin());
+}
+
 // Vectorized compare results are i1 tensors whose packed mask chunks are written and read back through UB memory.
 // A chunk covers whole bytes, so the last axis must be a multiple of the byte size. The compare is vectorized on its
 // own, with no requirements on the operations that produce its operands or consume its mask.
@@ -206,6 +232,8 @@ bool isVectorizableGroupOperation(Operation* op)
         return true;
     if (isSupportedBroadcastOperation(op))
         return isPure(op);
+    if (isReshapeForBroadcastOperation(op))
+        return true;
     if (auto selectOp = dyn_cast<arith::SelectOp>(op))
         return isVectorizedSelectOperation(selectOp);
     if (isa<asctile::CmpSOp, arith::CmpFOp, arith::CmpIOp>(op))

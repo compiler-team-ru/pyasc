@@ -165,6 +165,7 @@ class Compiler(CompilerBase):
         if not self.options.debug:
             asctile.passes.ascendc.add_remove_debug_ops(pm)
         asctile.passes.asclower.add_expand_math(pm)
+        asctile.passes.common.add_canonicalizer(pm)
         if self.options.ooo_scheduler:
             solve_callback = make_solve_callback(self.arch.value, self.options.schedule_num_stages,
                                                  self.options.reuse_alloc)
@@ -177,6 +178,7 @@ class Compiler(CompilerBase):
             asctile.passes.ascvf2.add_vectorize(pm)
             asctile.passes.common.add_canonicalizer(pm)
             passes.common.add_cse(pm)
+            asctile.passes.ascvf2.add_collapse_transfer_view(pm)
             asctile.passes.ascvf2.add_reorder_grouped_ops(pm)
             asctile.passes.affine.add_affine_loop_normalize(pm, promote_single_iter=True)
             asctile.passes.common.add_canonicalizer(pm)

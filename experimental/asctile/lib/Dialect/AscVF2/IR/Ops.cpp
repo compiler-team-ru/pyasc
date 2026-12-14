@@ -53,19 +53,16 @@ void adjustLifetime(Operation*& firstOp, Operation*& lastOp, DominanceInfo& di)
 
 using Interval = std::pair<Operation*, Operation*>;
 
-SmallVector<Operation*> getUsersInside(VFGroupOp groupOp, Value value, DominanceInfo& di)
+SmallVector<Operation*> getUsersInside(Block* block, Value value, DominanceInfo& di)
 {
     SmallVector<Operation*> users;
     llvm::copy_if(value.getUsers(), std::back_inserter(users), [&](Operation* op) {
-        return di.dominates(groupOp.getBody(), op->getBlock());
+        return di.dominates(block, op->getBlock());
     });
     return users;
 }
 
-bool isSingleUse(VFGroupOp groupOp, Value value, DominanceInfo& di)
-{
-    return getUsersInside(groupOp, value, di).size() == 1;
-}
+bool isSingleUse(Block* block, Value value, DominanceInfo& di) { return getUsersInside(block, value, di).size() == 1; }
 
 bool intersect(const Interval& lhs, const Interval& rhs, DominanceInfo& di)
 {
@@ -108,7 +105,7 @@ bool hasSameOffset(Value lhs, Value rhs)
 
 std::optional<Interval> getInterval(VFGroupOp groupOp, Value value, Value opnd, DominanceInfo& di)
 {
-    auto users = getUsersInside(groupOp, value, di);
+    auto users = getUsersInside(groupOp.getBody(), value, di);
     if (llvm::is_contained(groupOp.getInputTensors(), opnd))
         users.emplace_back(groupOp);
     if (llvm::is_contained(groupOp.getOutputTensors(), opnd))
@@ -217,7 +214,12 @@ bool VFGroupOp::canReuse(OpOperand& lhsOpnd, OpOperand& rhsOpnd)
         if (!loadType || !storeType ||
             ascendc::getTypeSize(loadType.getElementType()) < ascendc::getTypeSize(storeType.getElementType()))
             return false;
-        if (isSingleUse(groupOp, lhs, di) && isSingleUse(groupOp, rhs, di))
+        Operation* outerLoopOp = loadOp.getOperation();
+        while (auto parent = outerLoopOp->getParentOfType<emitasc::VFForOp>()) {
+            outerLoopOp = parent;
+        }
+        auto outerLoop = dyn_cast_or_null<emitasc::VFForOp>(outerLoopOp);
+        if (outerLoop && isSingleUse(outerLoop.getBody(), lhs, di) && isSingleUse(outerLoop.getBody(), rhs, di))
             return true;
         auto loop = dyn_cast<emitasc::VFForOp>(loadOp->getParentOp());
         if (loop && !loop->getParentOfType<emitasc::VFForOp>())
