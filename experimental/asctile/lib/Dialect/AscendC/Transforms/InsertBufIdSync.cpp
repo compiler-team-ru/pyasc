@@ -54,6 +54,22 @@ class InsertBufIdSync {
         builder.create<ascendc::RlsBufOp>(op->getLoc(), pipe, bufId, false);
     }
 
+    void collectIdsIfAIOp(Value value, mlir::Block* body, std::set<int32_t>& bufIds)
+    {
+        if (!body)
+            return;
+        auto* term = body->getTerminator();
+        if (!term)
+            return;
+        auto result = dyn_cast<OpResult>(value);
+        if (!result)
+            return;
+        auto resultNumber = result.getResultNumber();
+        if (resultNumber >= term->getNumOperands())
+            return;
+        collectBufIds(term->getOperand(resultNumber), bufIds);
+    }
+
     void collectBufIds(Value value, std::set<int32_t>& bufIds)
     {
         if (auto blockArg = dyn_cast<BlockArgument>(value)) {
@@ -65,12 +81,16 @@ class InsertBufIdSync {
                     return;
                 auto* init = forOp.getTiedLoopInit(blockArg);
                 collectBufIds(init->get(), bufIds);
+                auto* loopYield = forOp.getTiedLoopYieldedValue(blockArg);
+                collectBufIds(loopYield->get(), bufIds);
                 return;
             }
             if (auto whileOp = dyn_cast<scf::WhileOp>(parentOp)) {
                 auto* region = block->getParent();
                 if (region == &whileOp.getBefore()) {
                     collectBufIds(whileOp.getOperands()[argNumber], bufIds);
+                    auto* loopYield = whileOp.getTiedLoopYieldedValue(blockArg);
+                    collectBufIds(loopYield->get(), bufIds);
                 } else if (region == &whileOp.getAfter()) {
                     auto cond = whileOp.getConditionOp();
                     auto condArg = cond.getArgs()[argNumber];
@@ -82,14 +102,14 @@ class InsertBufIdSync {
         }
         auto* defOp = value.getDefiningOp();
         if (isa<ascendc::LocalTensorV3Op, ascendc::TBufGetTensorOp>(defOp)) {
-            bufIds.insert(visitedOps[defOp].begin(), visitedOps[defOp].end());
-            if (bufIds.empty()) {
-                visitedOps[defOp].insert(bufId);
+            auto& defIds = visitedOps[defOp];
+            if (defIds.empty()) {
+                defIds.insert(bufId);
                 Builder builder(defOp->getContext());
                 defOp->setAttr(ascendc::attr::bufId, builder.getI32IntegerAttr(bufId));
                 updateBufId();
-                bufIds = visitedOps[defOp];
             }
+            bufIds.insert(defIds.begin(), defIds.end());
             return;
         }
         if (auto rCastOp = dyn_cast<ascendc::LocalTensorReinterpretCastOp>(defOp)) {
@@ -145,6 +165,15 @@ class InsertBufIdSync {
             if (yieldOp.getNumOperands() != whileOp.getNumResults())
                 return;
             collectBufIds(yieldOp.getOperands()[resultNumber], bufIds);
+            return;
+        }
+        if (auto aic = dyn_cast<ascendc::IfAICOp>(defOp)) {
+            collectIdsIfAIOp(value, aic.getBody(), bufIds);
+            return;
+        }
+        if (auto aiv = dyn_cast<ascendc::IfAIVOp>(defOp)) {
+            collectIdsIfAIOp(value, aiv.getBody(), bufIds);
+            return;
         }
     }
 
