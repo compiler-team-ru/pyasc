@@ -85,6 +85,18 @@ func.func @row_broadcast_keeps_shape(%arg0: tensor<32x1xf32, #asctile.local<UB>>
   return %1 : tensor<32x32xf32, #asctile.local<UB>>
 }
 
+// CHECK-LABEL: func.func @row_broadcast_through_reshape(%arg0: tensor<32xf32, #asctile.local<UB>>) -> tensor<32x128xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: %[[SRC_BUF:.*]] = ascvf2.to_buffer %arg0 : tensor<32xf32, #asctile.local<UB>> to memref<32xf32, 26>
+// CHECK-NEXT: %[[VIEW:.*]] = memref.reinterpret_cast %[[SRC_BUF]] to offset: [0], sizes: [32, 1], strides: [1, 1] : memref<32xf32, 26> to memref<32x1xf32, 26>
+// CHECK: vector.transfer_read %[[VIEW]][%arg1, %c0], %{{.+}} {in_bounds = [true]} : memref<32x1xf32, 26>, vector<1xf32>
+// CHECK-NEXT: vector.broadcast %{{.+}} : vector<1xf32> to vector<64xf32>
+// CHECK: return
+func.func @row_broadcast_through_reshape(%arg0: tensor<32xf32, #asctile.local<UB>>) -> tensor<32x128xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %0 = asctile.reshape %arg0 : tensor<32xf32, #asctile.local<UB>> to tensor<32x1xf32, #asctile.local<UB>>
+  %1 = asctile.broadcast %0 : tensor<32x1xf32, #asctile.local<UB>> to tensor<32x128xf32, #asctile.local<UB>>
+  return %1 : tensor<32x128xf32, #asctile.local<UB>>
+}
+
 // CHECK-LABEL: func.func @row_broadcast_copies_rows(%arg0: tensor<1x32xf32, #asctile.local<UB>>, %arg1: tensor<16x32xf32, #asctile.local<UB>>) -> tensor<16x32xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
 // CHECK: %[[DST_BUF:.*]] = memref.alloca() : memref<16x32xf32, 26>
 // CHECK: %[[SRC_BUF:.*]] = ascvf2.to_buffer %arg0 : tensor<1x32xf32, #asctile.local<UB>> to memref<1x32xf32, 26>

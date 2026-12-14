@@ -61,6 +61,34 @@ func.func @outline_reduction_with_broadcast_prefix(%arg0: tensor<1x128xf32, #asc
   return %1 : tensor<1x128xf32, #asctile.local<UB>>
 }
 
+// CHECK-LABEL: func.func @outline_reshape_with_broadcast(%arg0: tensor<32xf32, #asctile.local<UB>>) -> tensor<32x128xf32, #asctile.local<UB>> {
+// CHECK: ascvf2.vf_group ins(
+// CHECK: func.call @outline_reshape_with_broadcast_vf1(
+// CHECK: ascvf2.yield
+func.func @outline_reshape_with_broadcast(%arg0: tensor<32xf32, #asctile.local<UB>>) -> tensor<32x128xf32, #asctile.local<UB>> {
+  %0 = asctile.reshape %arg0 : tensor<32xf32, #asctile.local<UB>> to tensor<32x1xf32, #asctile.local<UB>>
+  %1 = asctile.broadcast %0 : tensor<32x1xf32, #asctile.local<UB>> to tensor<32x128xf32, #asctile.local<UB>>
+  return %1 : tensor<32x128xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @do_not_outline_reshape_with_other_user(%arg0: tensor<32xf32, #asctile.local<UB>>) -> (tensor<32x1xf32, #asctile.local<UB>>, tensor<32x128xf32, #asctile.local<UB>>) {
+// CHECK-NOT: ascvf2.vf_group
+// CHECK: return
+func.func @do_not_outline_reshape_with_other_user(%arg0: tensor<32xf32, #asctile.local<UB>>) -> (tensor<32x1xf32, #asctile.local<UB>>, tensor<32x128xf32, #asctile.local<UB>>) {
+  %0 = asctile.reshape %arg0 : tensor<32xf32, #asctile.local<UB>> to tensor<32x1xf32, #asctile.local<UB>>
+  %1 = asctile.broadcast %0 : tensor<32x1xf32, #asctile.local<UB>> to tensor<32x128xf32, #asctile.local<UB>>
+  return %0, %1 : tensor<32x1xf32, #asctile.local<UB>>, tensor<32x128xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @do_not_outline_coalescing_reshape(%arg0: tensor<16x16xf32, #asctile.local<UB>>) -> tensor<256x128xf32, #asctile.local<UB>> {
+// CHECK-NOT: ascvf2.vf_group
+// CHECK: return
+func.func @do_not_outline_coalescing_reshape(%arg0: tensor<16x16xf32, #asctile.local<UB>>) -> tensor<256x128xf32, #asctile.local<UB>> {
+  %0 = asctile.reshape %arg0 : tensor<16x16xf32, #asctile.local<UB>> to tensor<256x1xf32, #asctile.local<UB>>
+  %1 = asctile.broadcast %0 : tensor<256x1xf32, #asctile.local<UB>> to tensor<256x128xf32, #asctile.local<UB>>
+  return %1 : tensor<256x128xf32, #asctile.local<UB>>
+}
+
 // CHECK-LABEL: func.func @do_not_outline_non_ub_tensors(%arg0: tensor<32xf32, #asctile.local<L1>>, %arg1: tensor<32xf32, #asctile.local<L1>>) -> tensor<32xf32, #asctile.local<L1>> {
 // CHECK-NOT: ascvf2.vf_group
 func.func @do_not_outline_non_ub_tensors(%arg0: tensor<32xf32, #asctile.local<L1>>, %arg1: tensor<32xf32, #asctile.local<L1>>) -> tensor<32xf32, #asctile.local<L1>> {

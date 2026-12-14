@@ -148,7 +148,8 @@ struct ConvertElementwise : public ConversionPattern {
 
     LogicalResult matchAndRewrite(Operation* op, ArrayRef<Value>, ConversionPatternRewriter& rewriter) const override
     {
-        if (isa<asctile::BroadcastOp, asctile::ReduceOp, asctile::ReduceAs1dOp, asctile::ArangeOp, asctile::CastOp>(op))
+        if (isa<asctile::BroadcastOp, asctile::ReduceOp, asctile::ReduceAs1dOp, asctile::ArangeOp, asctile::CastOp,
+                asctile::ReshapeOp>(op))
             return failure();
         if (isa<asctile::CmpSOp, arith::CmpFOp, arith::CmpIOp, arith::SelectOp>(op))
             return failure();
@@ -413,6 +414,27 @@ struct ConvertBroadcast : public OpConversionPattern<asctile::BroadcastOp> {
 
 private:
     const VFInfo& vfInfo;
+};
+
+struct ConvertReshape : public OpConversionPattern<asctile::ReshapeOp> {
+    using OpConversionPattern<asctile::ReshapeOp>::OpConversionPattern;
+    using typename OpConversionPattern<asctile::ReshapeOp>::OpAdaptor;
+
+    LogicalResult matchAndRewrite(asctile::ReshapeOp op, OpAdaptor, ConversionPatternRewriter& rewriter) const override
+    {
+        RewriterAdaptor adaptor(rewriter);
+        adaptor->setInsertionPoint(op);
+        auto resultType = cast<asctile::LocalTensorType>(op.getType());
+        Value srcBuf = adaptor.createBuffer(rewriter.getRemappedValue(op.getIn()));
+        SmallVector<int64_t> strides(resultType.getRank(), 1);
+        for (int64_t dimension = resultType.getRank() - 2; dimension >= 0; --dimension)
+            strides[dimension] = strides[dimension + 1] * resultType.getShape()[dimension + 1];
+        Value view = rewriter.create<memref::ReinterpretCastOp>(
+            op.getLoc(), ascvf2::getUBBufferType(resultType), srcBuf, 0, resultType.getShape(), strides);
+        Value result = adaptor.createTensor(op, view, resultType);
+        rewriter.replaceOp(op, result);
+        return success();
+    }
 };
 
 std::optional<arith::CmpFPredicate> getCmpFPredicate(asctile::CompareMode mode)
@@ -805,6 +827,7 @@ struct VectorizePass : public ascvf2::impl::VectorizeBase<VectorizePass> {
             [](Operation* op) { return !ascvf2::isVectorizableGroupOperation(op); });
         RewritePatternSet patterns(context);
         patterns.add<ConvertBroadcast>(typeConverter, context, vfInfo);
+        patterns.add<ConvertReshape>(typeConverter, context);
         patterns.add<ConvertArange>(typeConverter, context, vfInfo);
         patterns.add<ConvertCast>(typeConverter, context, vfInfo);
         patterns.add<ConvertElementwise>(typeConverter, context, vfInfo);

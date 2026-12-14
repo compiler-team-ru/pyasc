@@ -19,6 +19,7 @@ add_mlir_dialect_library(AscVF2Transforms
   AssignVFGroupTensors.cpp
   LowerToReg.cpp
   BufferizeLoopResult.cpp
+  CollapseTransferView.cpp
   DispatchVFFusion.cpp
   EraseBarrier.cpp
   ExpandSimpleMaskReg.cpp
