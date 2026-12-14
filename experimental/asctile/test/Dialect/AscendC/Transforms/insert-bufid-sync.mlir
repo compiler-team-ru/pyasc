@@ -633,3 +633,121 @@ func.func @sync_scalar_mte3(%arg0: !ascendc.global_tensor<*xf32>, %arg1: !ascend
   ascendc.data_copy_l2 %arg1, %tensor, %c256 {direction = #ascendc.copy_direction<veccalc, gm>} : !ascendc.global_tensor<*xf32>, !ascendc.local_tensor<*xf32>, i32
   return
 }
+
+// CHECK-LABEL: func.func @for_arg_union_with_yield
+// CHECK:       %0 = ascendc.tbuf.get_tensor %arg1 {ascendc.buf_id = 0 : i32}
+// CHECK:       %1 = scf.for %arg4 = %c0 to %c5 step %c1 iter_args(%arg5 = %0)
+// CHECK:         %3 = ascendc.tbuf.get_tensor %arg1 {ascendc.buf_id = 2 : i32}
+// CHECK:         %4 = ascendc.tbuf.get_tensor %arg2 {ascendc.buf_id = 1 : i32}
+// CHECK:         ascendc.load_data_l0_v2 %4, %arg5, %arg3 {ascendc.buf_ids = [0 : i32, 1 : i32, 2 : i32]
+// CHECK:         ascendc.data_copy_l2 %3, %arg0, %c64_i32 {ascendc.buf_ids = [2 : i32]
+// CHECK:         scf.yield %3
+// CHECK:       }
+// CHECK:       %2 = ascendc.tbuf.get_tensor %arg2 {ascendc.buf_id = 3 : i32}
+// CHECK:       ascendc.load_data_l0_v2 %2, %1, %arg3 {ascendc.buf_ids = [0 : i32, 2 : i32, 3 : i32]
+func.func @for_arg_union_with_yield(%arg0 : !ascendc.global_tensor<*xf32>, %arg1: !ascendc.tbuf<vecin>, %arg2: !ascendc.tbuf<vecin>, %arg3: !ascendc.load_data_2d_params_v2) {
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %c5 = arith.constant 5 : index
+  %c64 = arith.constant 64 : i32
+  %0 = ascendc.tbuf.get_tensor %arg1 : !ascendc.tbuf<vecin>, !ascendc.local_tensor<*xf32>
+  ascendc.data_copy_l2 %0, %arg0, %c64 {direction = #ascendc.copy_direction<gm, veccalc>} :!ascendc.local_tensor<*xf32>, !ascendc.global_tensor<*xf32>, i32
+  %1 = scf.for %j = %c0 to %c5 step %c1 iter_args(%arg5 = %0) -> (!ascendc.local_tensor<*xf32>) {
+    %3 = ascendc.tbuf.get_tensor %arg1 : !ascendc.tbuf<vecin>, !ascendc.local_tensor<*xf32>
+    %4 = ascendc.tbuf.get_tensor %arg2 : !ascendc.tbuf<vecin>, !ascendc.local_tensor<*xf32>
+    ascendc.load_data_l0_v2 %4, %arg5, %arg3 {direction = #ascendc.copy_direction<gm, veccalc>} :!ascendc.local_tensor<*xf32>, !ascendc.local_tensor<*xf32>, !ascendc.load_data_2d_params_v2
+    ascendc.data_copy_l2 %3, %arg0, %c64 {direction = #ascendc.copy_direction<gm, veccalc>} :!ascendc.local_tensor<*xf32>, !ascendc.global_tensor<*xf32>, i32
+    scf.yield %3 : !ascendc.local_tensor<*xf32>
+  }
+  %2 = ascendc.tbuf.get_tensor %arg2 : !ascendc.tbuf<vecin>, !ascendc.local_tensor<*xf32>
+  ascendc.load_data_l0_v2 %2, %1, %arg3 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<*xf32>, !ascendc.local_tensor<*xf32>, !ascendc.load_data_2d_params_v2
+  return
+}
+
+// CHECK-LABEL: func.func @while_arg_union_with_yield
+// CHECK:       %0 = ascendc.tbuf.get_tensor %arg1 {ascendc.buf_id = 0 : i32}
+// CHECK:       %1:2 = scf.while (%arg4 = %c0, %arg5 = %0)
+// CHECK:         %3 = ascendc.tbuf.get_tensor %arg2 {ascendc.buf_id = 1 : i32}
+// CHECK:         ascendc.load_data_l0_v2 %3, %arg5, %arg3 {ascendc.buf_ids = [0 : i32, 1 : i32, 2 : i32]
+// CHECK:         scf.condition(%4) %arg4, %arg5
+// CHECK:       } do {
+// CHECK:         %3 = ascendc.tbuf.get_tensor %arg1 {ascendc.buf_id = 3 : i32}
+// CHECK:         ascendc.data_copy_l2 %3, %arg0, %c64_i32 {ascendc.buf_ids = [3 : i32]
+// CHECK:         %4 = ascendc.tbuf.get_tensor %arg2 {ascendc.buf_id = 2 : i32}
+// CHECK:         ascendc.load_data_l0_v2 %4, %arg5, %arg3 {ascendc.buf_ids = [0 : i32, 2 : i32]
+// CHECK:       }
+// CHECK:       %2 = ascendc.tbuf.get_tensor %arg2 {ascendc.buf_id = 4 : i32}
+// CHECK        ascendc.load_data_l0_v2 %2, %1#1, %arg3 {ascendc.buf_ids = [0 : i32, 2 : i32, 4 : i32]
+func.func @while_arg_union_with_yield(%arg0 : !ascendc.global_tensor<*xf32>, %arg1: !ascendc.tbuf<vecin>, %arg2: !ascendc.tbuf<vecin>, %arg3: !ascendc.load_data_2d_params_v2) {
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %c5 = arith.constant 5 : index
+  %c64 = arith.constant 64 : i32
+  %0 = ascendc.tbuf.get_tensor %arg1 : !ascendc.tbuf<vecin>, !ascendc.local_tensor<*xf32>
+  ascendc.data_copy_l2 %0, %arg0, %c64 {direction = #ascendc.copy_direction<gm, b1>} : !ascendc.local_tensor<*xf32>, !ascendc.global_tensor<*xf32>, i32
+  %1:2 = scf.while (%arg4 = %c0, %arg5 = %0): (index, !ascendc.local_tensor<*xf32>) -> (index, !ascendc.local_tensor<*xf32>) {
+    %3 = ascendc.tbuf.get_tensor %arg2 : !ascendc.tbuf<vecin>, !ascendc.local_tensor<*xf32>
+    ascendc.load_data_l0_v2 %3, %arg5, %arg3 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<*xf32>, !ascendc.local_tensor<*xf32>, !ascendc.load_data_2d_params_v2
+    %4 = arith.cmpi slt, %arg4, %c5 : index
+    scf.condition(%4) %arg4, %arg5 : index, !ascendc.local_tensor<*xf32>
+  } do {
+  ^bb0(%arg4: index, %arg5: !ascendc.local_tensor<*xf32>):
+    %3 = ascendc.tbuf.get_tensor %arg1 : !ascendc.tbuf<vecin>, !ascendc.local_tensor<*xf32>
+    ascendc.data_copy_l2 %3, %arg0, %c64 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<*xf32>, !ascendc.global_tensor<*xf32>, i32
+    %4 = ascendc.tbuf.get_tensor %arg2 : !ascendc.tbuf<vecin>, !ascendc.local_tensor<*xf32>
+    ascendc.load_data_l0_v2 %4, %arg5, %arg3 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<*xf32>, !ascendc.local_tensor<*xf32>, !ascendc.load_data_2d_params_v2
+    %5 = arith.addi %arg4, %c1 : index
+    scf.yield %5, %4 : index, !ascendc.local_tensor<*xf32>
+  }
+  %2 = ascendc.tbuf.get_tensor %arg2 : !ascendc.tbuf<vecin>, !ascendc.local_tensor<*xf32>
+  ascendc.load_data_l0_v2 %2, %1#1, %arg3 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<*xf32>, !ascendc.local_tensor<*xf32>, !ascendc.load_data_2d_params_v2
+  return
+}
+
+// CHECK-LABEL: func.func @use_if_aic_result
+// CHECK:       %0 = ascendc.tbuf.get_tensor %arg1 {ascendc.buf_id = 0 : i32}
+// CHECK:       ascendc.data_copy_l2 %0, %arg0, %c64_i32 {ascendc.buf_ids = [0 : i32]
+// CHECK:       %1 = ascendc.if_aic(%0 : !ascendc.local_tensor<*xf32>) -> !ascendc.local_tensor<*xf32> {
+// CHECK:         %2 = ascendc.tbuf.get_tensor %arg1 {ascendc.buf_id = 1 : i32}
+// CHECK:         ascendc.data_copy_l2 %2, %arg0, %c64_i32 {ascendc.buf_ids = [1 : i32]
+// CHECK:         ascendc.add_l3 %0, %2, %2 {ascendc.buf_ids = [0 : i32, 1 : i32]
+// CHECK:         ascendc.yield %2
+// CHECK:       }
+// CHECK:       ascendc.add_l3 %0, %0, %1 {ascendc.buf_ids = [0 : i32, 1 : i32]
+func.func @use_if_aic_result(%arg0 : !ascendc.global_tensor<*xf32>, %arg1: !ascendc.tbuf<vecin>) {
+  %c64 = arith.constant 64 : i32
+  %0 = ascendc.tbuf.get_tensor %arg1 : !ascendc.tbuf<vecin>, !ascendc.local_tensor<*xf32>
+  ascendc.data_copy_l2 %0, %arg0, %c64 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<*xf32>, !ascendc.global_tensor<*xf32>, i32
+  %1 = ascendc.if_aic(%0: !ascendc.local_tensor<*xf32>) -> !ascendc.local_tensor<*xf32> {
+    %2 = ascendc.tbuf.get_tensor %arg1 : !ascendc.tbuf<vecin>, !ascendc.local_tensor<*xf32>
+    ascendc.data_copy_l2 %2, %arg0, %c64 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<*xf32>, !ascendc.global_tensor<*xf32>, i32
+    ascendc.add_l3 %0, %2, %2 : !ascendc.local_tensor<*xf32>, !ascendc.local_tensor<*xf32>, !ascendc.local_tensor<*xf32> 
+    ascendc.yield %2 : !ascendc.local_tensor<*xf32> 
+  }
+  ascendc.add_l3 %0, %0, %1 : !ascendc.local_tensor<*xf32>, !ascendc.local_tensor<*xf32>, !ascendc.local_tensor<*xf32> 
+  return
+}
+
+// CHECK-LABEL: func.func @use_if_aiv_result
+// CHECK:       %0 = ascendc.tbuf.get_tensor %arg1 {ascendc.buf_id = 0 : i32}
+// CHECK:       ascendc.data_copy_l2 %0, %arg0, %c64_i32 {ascendc.buf_ids = [0 : i32]
+// CHECK:       %1 = ascendc.if_aiv(%0 : !ascendc.local_tensor<*xf32>) -> !ascendc.local_tensor<*xf32> {
+// CHECK:         %2 = ascendc.tbuf.get_tensor %arg1 {ascendc.buf_id = 1 : i32}
+// CHECK:         ascendc.data_copy_l2 %2, %arg0, %c64_i32 {ascendc.buf_ids = [1 : i32]
+// CHECK:         ascendc.add_l3 %0, %2, %2 {ascendc.buf_ids = [0 : i32, 1 : i32]
+// CHECK:         ascendc.yield %2
+// CHECK:       }
+// CHECK:       ascendc.add_l3 %0, %0, %1 {ascendc.buf_ids = [0 : i32, 1 : i32]
+func.func @use_if_aiv_result(%arg0 : !ascendc.global_tensor<*xf32>, %arg1: !ascendc.tbuf<vecin>) {
+  %c64 = arith.constant 64 : i32
+  %0 = ascendc.tbuf.get_tensor %arg1 : !ascendc.tbuf<vecin>, !ascendc.local_tensor<*xf32>
+  ascendc.data_copy_l2 %0, %arg0, %c64 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<*xf32>, !ascendc.global_tensor<*xf32>, i32
+  %1 = ascendc.if_aiv(%0: !ascendc.local_tensor<*xf32>) -> !ascendc.local_tensor<*xf32> {
+    %2 = ascendc.tbuf.get_tensor %arg1 : !ascendc.tbuf<vecin>, !ascendc.local_tensor<*xf32>
+    ascendc.data_copy_l2 %2, %arg0, %c64 {direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<*xf32>, !ascendc.global_tensor<*xf32>, i32
+    ascendc.add_l3 %0, %2, %2 : !ascendc.local_tensor<*xf32>, !ascendc.local_tensor<*xf32>, !ascendc.local_tensor<*xf32> 
+    ascendc.yield %2 : !ascendc.local_tensor<*xf32> 
+  }
+  ascendc.add_l3 %0, %0, %1 : !ascendc.local_tensor<*xf32>, !ascendc.local_tensor<*xf32>, !ascendc.local_tensor<*xf32> 
+  return
+}
