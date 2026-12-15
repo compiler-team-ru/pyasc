@@ -87,10 +87,14 @@ LogicalResult outlineOperations(
             auto* definingOp = operand.getDefiningOp();
             if (definingOp && operationSet.contains(definingOp))
                 continue;
-            if (isa<asctile::LocalTensorType>(operand.getType()))
-                escapedTensors.insert(operand);
-            else
-                capturedValues.insert(operand);
+            if (definingOp) {
+                if (auto constantOp = dyn_cast<arith::ConstantOp>(definingOp);
+                    constantOp && constantOp.getType().isIntOrIndexOrFloat()) {
+                    capturedValues.insert(operand);
+                    continue;
+                }
+            }
+            escapedTensors.insert(operand);
         }
     }
 

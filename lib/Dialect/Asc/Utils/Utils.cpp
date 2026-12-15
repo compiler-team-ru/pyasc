@@ -123,6 +123,8 @@ bool isTargetArchC310(Operation* op) { return getCompilationArch(op) == "c310"; 
 
 LocalTensorAutoOp getAllocationRoot(Value v)
 {
+    if (!isa<ascendc::LocalTensorType>(v.getType()))
+        return {};
     if (auto blockArg = dyn_cast<BlockArgument>(v)) {
         if (auto forOp = dyn_cast<scf::ForOp>(blockArg.getOwner()->getParentOp())) {
             Value src = forOp.getInitArgs()[blockArg.getArgNumber() - 1];
