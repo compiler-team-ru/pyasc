@@ -36,7 +36,7 @@ def VFGroupOp : AscVF2_Op<"vf_group", [AffineScope, AttrSizedOperandSegments, Is
     AscendC local tensors after its boundary has been legalized. Its body is primarily SSA dataflow, but may also
     contain explicit synchronization operations such as ascvf2.barrier.
   }];
-  let arguments = (ins Variadic<AnyShaped>:$inputTensors, Variadic<AnyShaped>:$outputTensors,
+  let arguments = (ins Variadic<AnyType>:$inputTensors, Variadic<AnyShaped>:$outputTensors,
                    Variadic<AnyShaped>:$tempTensors);
   let results = (outs Variadic<AnyShaped>:$results);
   let regions = (region SizedRegion<1> : $region);

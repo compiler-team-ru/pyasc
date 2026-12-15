@@ -171,3 +171,21 @@ func.func @do_not_outline_unsupported_cast_pair(%arg0: tensor<128xi32, #asctile.
   %1 = asctile.relu %0 : tensor<128xf16, #asctile.local<UB>>
   return %1 : tensor<128xf16, #asctile.local<UB>>
 }
+
+// CHECK-LABEL: func.func @outline_scalar_argument(%arg0: tensor<128xf32, #asctile.local<UB>>, %arg1: f32) -> tensor<128xf32, #asctile.local<UB>> {
+// CHECK: ascvf2.vf_group ins(%arg0, %arg1 : tensor<128xf32, #asctile.local<UB>>, f32) {
+func.func @outline_scalar_argument(%arg0: tensor<128xf32, #asctile.local<UB>>, %scale: f32) -> tensor<128xf32, #asctile.local<UB>> {
+  %0 = asctile.muls %arg0, %scale : tensor<128xf32, #asctile.local<UB>>
+  %1 = asctile.relu %0 : tensor<128xf32, #asctile.local<UB>>
+  return %1 : tensor<128xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @outline_computed_scalar(%arg0: tensor<128xi32, #asctile.local<UB>>, %arg1: i32, %arg2: i32) -> tensor<128xi32, #asctile.local<UB>> {
+// CHECK: %[[SHIFT:.*]] = arith.addi %arg1, %arg2 : i32
+// CHECK: ascvf2.vf_group ins(%arg0, %[[SHIFT]] : tensor<128xi32, #asctile.local<UB>>, i32) {
+func.func @outline_computed_scalar(%arg0: tensor<128xi32, #asctile.local<UB>>, %a: i32, %b: i32) -> tensor<128xi32, #asctile.local<UB>> {
+  %shift = arith.addi %a, %b : i32
+  %0 = asctile.shls %arg0, %shift : tensor<128xi32, #asctile.local<UB>>
+  %1 = asctile.bitwise_not %0 : tensor<128xi32, #asctile.local<UB>>
+  return %1 : tensor<128xi32, #asctile.local<UB>>
+}
