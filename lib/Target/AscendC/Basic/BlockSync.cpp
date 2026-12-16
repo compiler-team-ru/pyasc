@@ -36,7 +36,7 @@ LogicalResult mlir::ascendc::printOperation(CodeEmitter& emitter, ascendc::WaitF
 LogicalResult mlir::ascendc::printOperation(CodeEmitter& emitter, ascendc::SyncAllHardOp op)
 {
     auto& os = emitter.ostream();
-    os << ascNamespace << "::SyncAll";
+    os << ascNamespace << "::" << op.getAPIName();
     if (!op.getIsAIVOnly()) {
         os << "<false>";
     }

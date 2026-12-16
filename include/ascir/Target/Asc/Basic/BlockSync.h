@@ -34,6 +34,8 @@ LogicalResult printOperation(CodeEmitter& emitter, ascendc::GetBufOp op);
 
 LogicalResult printOperation(CodeEmitter& emitter, ascendc::RlsBufOp op);
 
+LogicalResult printOperation(CodeEmitter& emitter, ascendc::SyncAllHardOp op);
+
 } // namespace ascendc
 } // namespace mlir
 

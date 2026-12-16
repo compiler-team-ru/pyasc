@@ -157,11 +157,13 @@ func.func @matmul_acc_cube_group(%arg0: tensor<16x16xf32, #asctile.local<L0C>>, 
 
 // CHECK-LABEL: func.func @sync_all_hard_wrap() {
 // CHECK-NEXT:    asctile.vector_group {
-// CHECK-NEXT:      ascendc.sync_all_hard
+// CHECK-NEXT:      ascendc.sync_all_hard {isAIVOnly}
 // CHECK-NEXT:    }
+// CHECK-NEXT:    ascendc.sync_all_hard
 // CHECK-NEXT:    return
 // CHECK-NEXT:  }
 func.func @sync_all_hard_wrap() {
+  ascendc.sync_all_hard {isAIVOnly}
   ascendc.sync_all_hard
   return
 }
