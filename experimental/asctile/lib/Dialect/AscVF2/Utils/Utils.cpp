@@ -315,12 +315,16 @@ std::optional<TransferDescriptor> getTransferDescriptor(Operation* operation)
 std::optional<ReductionInfo> getSupportedReductionInfo(Operation* operation)
 {
     if (auto reduceOp = dyn_cast<asctile::ReduceOp>(operation)) {
+        auto elemType = reduceOp.getType().getElementType();
+        if (elemType.isF64() || elemType.isInteger(64))
+            return std::nullopt;
         auto inputType = dyn_cast<asctile::LocalTensorType>(reduceOp.getOperand().getType());
         auto resultType = dyn_cast<asctile::LocalTensorType>(reduceOp.getResult().getType());
-        assert(inputType && resultType && reduceOp.getDims().size() == 1);
+        if (!inputType || !resultType || reduceOp.getDims().size() != 1)
+            return std::nullopt;
         auto dimension = dyn_cast<IntegerAttr>(reduceOp.getDims()[0]);
-        assert(dimension && dimension.getInt() == inputType.getRank() - 1);
-
+        if (!dimension || dimension.getInt() != inputType.getRank() - 1)
+            return std::nullopt;
         SmallVector<int64_t> keepDimsShape{inputType.getShape()};
         keepDimsShape.back() = 1;
         if (resultType.getShape() != ArrayRef<int64_t>{keepDimsShape} &&
