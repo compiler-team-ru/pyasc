@@ -226,6 +226,24 @@ def FulfillDataTransfer : Pass<"asctile-fulfill-data-transfer", "func::FuncOp"> 
   }];
 }
 
+def ReorderScheduledOps : Pass<"asctile-reorder-scheduled-ops", "func::FuncOp"> {
+  let summary = "Reorder scheduled loop bodies by the solved modulo start times of their tasks";
+  let constructor = "mlir::asctile::createReorderScheduledOpsPass()";
+  let dependentDialects = ["asctile::AscTileDialect", "scf::SCFDialect"];
+  let description = [{
+    This pass is the reordering stage of the AscTile auto-scheduler. It runs after loop unrolling on loops whose
+    bodies carry solved `asctile.schedule_start` task times produced by `asctile-schedule-ooo-execution`.
+
+    Unrolling clones the loop body per-clone block by block, which hides one full task-chain latency behind every
+    blocking buffer acquire of the following clone. The pass instead emits ready operations by their virtual
+    modulo time, `clone index * II + start time`, restoring the steady-state issue order the solver computed:
+    later clones' loads and cube work are issued before earlier clones' stores have to wait. Restricting the sort
+    to operations whose in-body producers have already been emitted preserves SSA and accumulator dependencies.
+    Single-clone loops use the same order without the clone component. The scheduling attributes are removed
+    afterwards.
+  }];
+}
+
 def LegalizeMatmul : Pass<"asctile-legalize-matmul", "func::FuncOp"> {
   let summary = "Verify that matmul accumulator operations use valid accumulator operands";
   let constructor = "mlir::asctile::createLegalizeMatmulPass()";
@@ -501,24 +519,23 @@ def ResolveAutoLocation : Pass<"asctile-resolve-auto-location", "func::FuncOp"> 
 }
 
 def ScheduleOOOExecution : Pass<"asctile-schedule-ooo-execution", "func::FuncOp"> {
-  let summary = "Solve modulo schedules of marked loops through an external solver";
+  let summary = "Solve and materialize modulo schedules of marked loops through an external solver";
   let constructor = "mlir::asctile::createScheduleOOOExecutionPass()";
   let dependentDialects = ["asctile::AscTileDialect"];
   let options = [Option<"mockSolver", "mock-solver", "bool", "false",
     "Use a built-in deterministic mock solver instead of an external one (testing only)">];
   let description = [{
-    This pass is the solve stage of the AscTile auto-scheduler. For every loop
-    annotated by `asctile-mark-schedule-task` it builds a modulo-scheduling
-    problem: task features from the `asctile.schedule_task` attributes,
-    same-iteration SSA dependencies, loop-carried recurrences through region
-    iter args (modeled as distance-1 dependencies), and WAR dependencies on
-    automatic buffers (task results consumed inside the loop, encoded as
-    negative distances). The problem is handed to the attached external
-    `ScheduleSolver` (the Python Z3 driver in production; a built-in mock when
-    `mock-solver` is set), and the solution is written back as an
-    `asctile.schedule_solution` attribute on the loop: the initiation
-    interval, per-task pipeline stage and issue phase, and per-buffer ring
-    depth.
+    This pass is a solving and materializating stage of the AscTile auto-scheduler. For every loop annotated by
+    `asctile-mark-schedule-task` it builds a modulo-scheduling problem: task features from the
+    `asctile.schedule_task` attributes, same-iteration SSA dependencies, loop-carried recurrences through region
+    iter args (modeled as distance-1 dependencies), and WAR dependencies on automatic buffers (task results
+    consumed inside the loop, encoded as negative distances). The problem is handed to the attached external
+    `ScheduleSolver` (the Python Z3 driver in production; a built-in mock when `mock-solver` is set).
+
+    For a valid solution, each task's start time, `stage * II + phase`, is persisted in an
+    `asctile.schedule_start` location, the initiation interval is stored in `asctile.schedule_ii`, and the loop's
+    `asctile.unroll_factor` is set to the maximum solved ring depth. Loops with inconsistent solutions or unmodeled
+    global-memory aliasing are left unscheduled. The `asctile.schedule_task` attributes are removed in all cases.
   }];
 }
 

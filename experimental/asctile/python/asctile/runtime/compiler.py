@@ -229,6 +229,8 @@ class Compiler(CompilerBase):
         passes.ascendc.add_input_output_tensor(pm)
         asctile.passes.ascendc.add_reify_buffer_by_id(pm)
         asctile.passes.asctile.add_unroll_loop(pm, annotate=True)
+        if self.options.ooo_scheduler:
+            asctile.passes.asctile.add_reorder_scheduled_ops(pm)
         asctile.passes.ascendc.add_compute_reuse_group(pm)
         asctile.passes.common.add_canonicalizer(pm)
         passes.common.add_cse(pm)

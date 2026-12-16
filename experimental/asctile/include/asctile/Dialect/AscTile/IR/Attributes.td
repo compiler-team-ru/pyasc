@@ -128,4 +128,23 @@ def AscTile_BufferAttr : AscTile_Attr<"Buffer", "buffer"> {
   let assemblyFormat = "`<` $id `>`";
 }
 
+def OOOSchedulerLoc : LocationAttrDef<AscTile_Dialect, "OOOSchedulerLoc"> {
+  let summary = "Solved start time of a scheduled task";
+  let description = [{
+    A typed location marker carrying the solved intra-iteration start time of a
+    scheduled task. Locations survive lowering, where plain attributes do not,
+    so the scheduler uses them to pass times across unrolling without encoding
+    them in a string name. `asctile-reorder-scheduled-ops` reads the markers
+    back after unrolling.
+  }];
+  let cppClassName = "OOOSchedulerLoc";
+  let mnemonic = "schedule_start";
+  let parameters = (ins "int64_t":$start);
+  let assemblyFormat = "`<` $start `>`";
+  let extraClassDeclaration = [{
+    // Attach the start time to `base`, keeping the source location it carries.
+    static Location fuse(Location base, int64_t start);
+  }];
+}
+
 #endif // ASCTILE_ATTRIBUTES_TD

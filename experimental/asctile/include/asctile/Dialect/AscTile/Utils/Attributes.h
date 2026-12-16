@@ -25,7 +25,6 @@ LITERAL mmadScale = "asctile.mmad_scale";
 LITERAL needSplit = "asctile.need_split";
 LITERAL reuseSource = "asctile.reuse_source";
 LITERAL scheduleIi = "asctile.schedule_ii";
-LITERAL scheduleSolution = "asctile.schedule_solution";
 LITERAL scheduleTask = "asctile.schedule_task";
 LITERAL splitShape = "asctile.split_shape";
 LITERAL transposeAL0 = "asctile.transpose_a_l0";

@@ -129,15 +129,15 @@ def test_matmul_payload_pipelines(builder):
 
 def test_solver_exception_propagates_through_pass_manager(context):
     # The smallest body the solve stage calls a solver for: a loop with two
-    # marked tasks (an empty function is never handed to the callback).
+    # marked tasks and no unmodeled GM aliasing.
     module = ir.parse_module(
         """
-        func.func public @vadd_loop(%base: tensor<?xf32, #asctile.global>, %iv: i32) {
+        func.func public @vadd_loop(%base: tensor<?xf32, #asctile.global>, %out: tensor<?xf32, #asctile.global>, %iv: i32) {
           %c0 = arith.constant 0 : i32
           %c1 = arith.constant 1 : i32
           scf.for %i = %c0 to %iv step %c1 : i32 {
             %x = asctile.load %base[%i] : tensor<?xf32, #asctile.global>, tensor<128xf32, #asctile.local<UB>>
-            asctile.store %x, %base[%i] : tensor<128xf32, #asctile.local<UB>>, tensor<?xf32, #asctile.global>
+            asctile.store %x, %out[%i] : tensor<128xf32, #asctile.local<UB>>, tensor<?xf32, #asctile.global>
           }
           return
         }

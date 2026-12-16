@@ -23,6 +23,7 @@
 #include "mlir/IR/BuiltinAttributes.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/Support/MathExtras.h"
 
 namespace mlir {
@@ -36,6 +37,38 @@ using namespace mlir;
 using namespace mlir::asctile;
 
 namespace {
+
+// The global-tensor access summary of a loop body, used to reject bodies with
+// unmodeled GM aliasing before materializing a schedule.
+class GlobalAccessSummary {
+public:
+    explicit GlobalAccessSummary(scf::ForOp loop)
+    {
+        // Aggregated constructs (cv_strategy regions, leaf loops) carry their
+        // own loads/stores, so the scan covers the whole body subtree.
+        loop.getBody()->walk([this](Operation* op) {
+            if (auto load = dyn_cast<LoadOp>(op)) {
+                loads[load.getBase()] += 1;
+            } else if (auto store = dyn_cast<StoreOp>(op)) {
+                stores[store.getBase()] += 1;
+            } else if (auto store = dyn_cast<StoreFixpipeOp>(op)) {
+                stores[store.getBase()] += 1;
+            }
+        });
+    }
+
+    bool isSafeToReorder() const
+    {
+        return llvm::all_of(stores, [this](const auto& entry) {
+            const auto& [base, storeCount] = entry;
+            return storeCount <= 1 && loads.count(base) == 0;
+        });
+    }
+
+private:
+    DenseMap<Value, int32_t> loads;
+    DenseMap<Value, int32_t> stores;
+};
 
 // Reads a schedule task feature from the `asctile.schedule_task` dictionary.
 std::string getStringFeature(DictionaryAttr attr, StringRef name)
@@ -169,6 +202,13 @@ struct ScheduleOOOExecutionPass : public asctile::impl::ScheduleOOOExecutionBase
     // (with a warning when the solver reports a failure reason).
     void solveLoop(scf::ForOp loop, ScheduleSolver& activeSolver)
     {
+        // Extraction annotations must never leak into the lowered IR,
+        // regardless of whether solving or materialization succeeds.
+        auto stripTaskAttrs = llvm::make_scope_exit([&loop]() {
+            for (Operation& op : loop.getBody()->without_terminator())
+                op.removeAttr(attr::scheduleTask);
+        });
+
         // Collect the marked tasks in body order. MarkScheduleTask assigned
         // contiguous task ids in the same order, so position == task id.
         SmallVector<Operation*, 8> tasks;
@@ -181,6 +221,10 @@ struct ScheduleOOOExecutionPass : public asctile::impl::ScheduleOOOExecutionBase
             tasks.push_back(&op);
         }
         if (tasks.size() < 2)
+            return;
+        // The solver does not model cross-task GM aliasing. Reject unsafe
+        // bodies before paying for a solve whose result cannot be used.
+        if (!GlobalAccessSummary(loop).isSafeToReorder())
             return;
 
         ScheduleProblem problem;
@@ -331,22 +375,33 @@ struct ScheduleOOOExecutionPass : public asctile::impl::ScheduleOOOExecutionBase
             loop->emitWarning("auto-schedule solve failed; loop left unscheduled");
             return;
         }
-        loop->setAttr(attr::scheduleSolution, buildSolutionAttr(loop, *solution, problem));
+        materializeSolution(loop, tasks, *solution);
     }
 
-    DictionaryAttr buildSolutionAttr(scf::ForOp loop, const ScheduleSolution& solution, const ScheduleProblem& problem)
+    void materializeSolution(scf::ForOp loop, ArrayRef<Operation*> tasks, const ScheduleSolution& solution)
     {
+        if (solution.stages.size() != tasks.size() || solution.phases.size() != tasks.size())
+            return;
+        int64_t maxDepth = 1;
+        for (int32_t depth : solution.depths) {
+            if (depth < 1)
+                return;
+            maxDepth = std::max<int64_t>(maxDepth, depth);
+        }
+
         Builder builder(loop->getContext());
-        SmallVector<int32_t, 4> bufferWriters;
-        for (const ScheduleBuffer& buffer : problem.buffers)
-            bufferWriters.push_back(buffer.writerTaskId);
-        return builder.getDictionaryAttr({
-            builder.getNamedAttr("ii", builder.getI32IntegerAttr(solution.ii)),
-            builder.getNamedAttr("stages", builder.getI32ArrayAttr(solution.stages)),
-            builder.getNamedAttr("phases", builder.getI32ArrayAttr(solution.phases)),
-            builder.getNamedAttr("buffer_writers", builder.getI32ArrayAttr(bufferWriters)),
-            builder.getNamedAttr("depths", builder.getI32ArrayAttr(solution.depths)),
-        });
+        // Persist the solved intra-iteration start times as location markers:
+        // lowering forwards locations (but not unknown attributes) to every
+        // operation it creates, so ReorderScheduledOps can sort the unrolled
+        // ring body by them (virtual modulo time) after UnrollLoop has cloned
+        // it.
+        int64_t ii = solution.ii;
+        for (const auto& [task, stage, phase] : llvm::zip_equal(tasks, solution.stages, solution.phases)) {
+            int64_t start = stage * ii + phase;
+            task->setLoc(OOOSchedulerLoc::fuse(task->getLoc(), start));
+        }
+        loop->setAttr(attr::scheduleIi, builder.getI64IntegerAttr(ii));
+        loop->setAttr(attr::unrollFactor, builder.getI64IntegerAttr(maxDepth));
     }
 };
 
