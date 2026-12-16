@@ -69,18 +69,18 @@ def post_bwd_kernel(d_o_ptr: asctile.GlobalAddress, x_ptr: asctile.GlobalAddress
                     H_TILE: asctile.ConstExpr[int], MHC: asctile.ConstExpr[int] = MHC):
     # Unpadded [MHC] tensors have disjoint GM blocks per token, so parallel blocks do not race.
     d_o_gm = asctile.global_tensor(d_o_ptr, [num_tokens * MHC, hidden])
-    x_gm = asctile.global_tensor(x_ptr, [num_tokens, hidden])
-    res_gm = asctile.global_tensor(residual_ptr, [num_tokens * MHC, hidden])
-    post_gm = asctile.global_tensor(post_mix_ptr, [num_tokens, MHC])
-    comb_gm = asctile.global_tensor(comb_mix_ptr, [num_tokens * MHC, MHC])
+    x_gm = asctile.global_tensor(x_ptr, [num_tokens * hidden])
+    res_1d = asctile.global_tensor(residual_ptr, [num_tokens * MHC * hidden])
+    post_gm = asctile.global_tensor(post_mix_ptr, [num_tokens * MHC])
+    comb_gm = asctile.global_tensor(comb_mix_ptr, [num_tokens * MHC * MHC])
     d_x_gm = asctile.global_tensor(d_x_ptr, [num_tokens, hidden])
     d_res_gm = asctile.global_tensor(d_residual_ptr, [num_tokens * MHC, hidden])
-    d_post_gm = asctile.global_tensor(d_post_ptr, [num_tokens, MHC])
-    d_comb_gm = asctile.global_tensor(d_comb_ptr, [num_tokens * MHC, MHC])
+    d_post_gm = asctile.global_tensor(d_post_ptr, [num_tokens * MHC])
+    d_comb_gm = asctile.global_tensor(d_comb_ptr, [num_tokens * MHC * MHC])
 
     for tok in range(asctile.block_idx(), num_tokens, asctile.block_num()):
         cbase = tok * MHC
-        post = asctile.copy_in(post_gm, [tok, 0], [MHC])  # [MHC] fp32
+        post = asctile.copy_in(post_gm, [cbase], [MHC])  # [MHC] fp32
         post_2d = asctile.expand_dims(post, 1)  # [MHC, 1]
 
         # LocalTensor has no row assignment, and codegen tracks reassigned names rather than list mutation;
@@ -94,7 +94,7 @@ def post_bwd_kernel(d_o_ptr: asctile.GlobalAddress, x_ptr: asctile.GlobalAddress
         for h_off in range(0, hidden, H_TILE):
             d_o = asctile.cast(asctile.copy_in(d_o_gm, [cbase, h_off], [MHC, H_TILE]),
                                asctile.float32)  # [MHC, H_TILE] fp32
-            x = asctile.cast(asctile.copy_in(x_gm, [tok, h_off], [H_TILE]), asctile.float32)  # [H_TILE] fp32
+            x = asctile.cast(asctile.copy_in(x_gm, [tok * hidden + h_off], [H_TILE]), asctile.float32)  # [H_TILE] fp32
 
             d_x_tile = asctile.reduce_sum(d_o * post_2d, 0)  # [H_TILE] fp32
             asctile.copy_out(asctile.cast(d_x_tile, asctile.bfloat16), d_x_gm, [tok, h_off])
@@ -104,8 +104,8 @@ def post_bwd_kernel(d_o_ptr: asctile.GlobalAddress, x_ptr: asctile.GlobalAddress
             # Share each res_row load between d_residual and d_comb to overlap MTE2 with V-pipe compute.
             # The reductions consume their broadcast temps sequentially, allowing reuse_alloc=True to share UB.
             for mi in asctile.static_range(MHC):
-                comb_row = asctile.copy_in(comb_gm, [cbase + mi, 0], [MHC])  # [MHC] fp32
-                res_row = asctile.cast(asctile.copy_in(res_gm, [cbase + mi, h_off], [H_TILE]),
+                comb_row = asctile.copy_in(comb_gm, [(cbase + mi) * MHC], [MHC])  # [MHC] fp32
+                res_row = asctile.cast(asctile.copy_in(res_1d, [(cbase + mi) * hidden + h_off], [H_TILE]),
                                        asctile.float32)  # [H_TILE] fp32
 
                 d_res_row = asctile.reduce_sum(d_o * asctile.expand_dims(comb_row, 1), 0)  # [H_TILE]
@@ -121,11 +121,11 @@ def post_bwd_kernel(d_o_ptr: asctile.GlobalAddress, x_ptr: asctile.GlobalAddress
                 else:
                     dc3 = dc3 + d_comb_row
 
-        asctile.copy_out(d_post_acc, d_post_gm, [tok, 0])
-        asctile.copy_out(dc0, d_comb_gm, [cbase + 0, 0])
-        asctile.copy_out(dc1, d_comb_gm, [cbase + 1, 0])
-        asctile.copy_out(dc2, d_comb_gm, [cbase + 2, 0])
-        asctile.copy_out(dc3, d_comb_gm, [cbase + 3, 0])
+        asctile.copy_out(d_post_acc, d_post_gm, [cbase])
+        asctile.copy_out(dc0, d_comb_gm, [(cbase + 0) * MHC])
+        asctile.copy_out(dc1, d_comb_gm, [(cbase + 1) * MHC])
+        asctile.copy_out(dc2, d_comb_gm, [(cbase + 2) * MHC])
+        asctile.copy_out(dc3, d_comb_gm, [(cbase + 3) * MHC])
 
 
 @asctile.jit(reuse_alloc=True, vf_fusion=True)
@@ -417,7 +417,7 @@ AscendC::Reg::StoreAlign<float, AscendC::Reg::StoreDist::DIST_NORM>(out_p + 27 *
         cbase = tok * MHC
         obase = tok * MHC
         comb = asctile.copy_in(comb_gm, [cbase, 0], [MHC, MHC_PAD])  # [mi, mo_pad] fp32
-        post = asctile.copy_in(post_gm, [tok, 0], [MHC_PAD])  # [MHC_PAD] fp32
+        post = asctile.copy_in(post_gm, [tok, 0], [1, MHC_PAD]).ravel()  # [MHC_PAD] fp32
 
         d_post_acc = asctile.zeros([MHC_PAD], asctile.float32)
         d_comb_acc = asctile.zeros([MHC, MHC_PAD], asctile.float32)
@@ -425,7 +425,7 @@ AscendC::Reg::StoreAlign<float, AscendC::Reg::StoreDist::DIST_NORM>(out_p + 27 *
         # Separate VF calls limit register pressure and avoid spills; reduce_sum folds VEC lanes into the accumulators.
         for h_off in asctile.range(0, hidden, H_TILE):
             d_o_bf = asctile.copy_in(d_o_gm, [cbase, h_off], [MHC, H_TILE])
-            x = asctile.copy_in(x_gm, [tok, h_off], [H_TILE])
+            x = asctile.copy_in(x_gm, [tok, h_off], [1, H_TILE]).ravel()
             res = asctile.copy_in(res_gm, [cbase, h_off], [MHC, H_TILE])
             d_x_ub = asctile.zeros([H_TILE], asctile.bfloat16)
             d_res_tile = asctile.inline_vf(_vf_code, [MHC, H_TILE], asctile.bfloat16, [comb, post, d_o_bf, d_x_ub])

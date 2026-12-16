@@ -27,8 +27,10 @@ def attn_residual_kernel(prefix_ptr: asctile.GlobalAddress, bank_ptr: asctile.Gl
     B stay dynamic so prefill/decode shapes reuse the same compilation.
     """
     # Global memory descriptors
-    prefix_gm = asctile.global_tensor(prefix_ptr, [num_tokens, hidden_size])
-    bank_gm = asctile.global_tensor(bank_ptr, [num_tokens * num_valid_blocks, hidden_size])
+    # The prefix/bank strings are read as flat 1D tensors to avoid problems
+    # with last dimension alignment for 2D tensors(alignment to 32 bytes)
+    prefix_gm = asctile.global_tensor(prefix_ptr, [num_tokens * hidden_size])
+    bank_gm = asctile.global_tensor(bank_ptr, [num_tokens * num_valid_blocks * hidden_size])
     combined_weight_gm = asctile.global_tensor(combined_weight_ptr, [hidden_size])
     indices_gm = asctile.global_tensor(indices_ptr, [num_candidates_aligned])
     output_gm = asctile.global_tensor(output_ptr, [num_tokens, hidden_size])
@@ -43,9 +45,9 @@ def attn_residual_kernel(prefix_ptr: asctile.GlobalAddress, bank_ptr: asctile.Gl
         for row in asctile.range(num_valid_blocks + 1, unroll_factor=unroll_factor):
             value = asctile.full([hidden_size], 0, dtype=asctile.float32)
             if row < num_valid_blocks:
-                value = asctile.copy_in(bank_gm, [token * num_valid_blocks + row, 0], [hidden_size])
+                value = asctile.copy_in(bank_gm, [(token * num_valid_blocks + row) * hidden_size], [hidden_size])
             else:
-                value = asctile.copy_in(prefix_gm, [token, 0], [hidden_size])
+                value = asctile.copy_in(prefix_gm, [token * hidden_size], [hidden_size])
             # Compute RMSNorm score
             sum_sq = asctile.reduce_sum(value * value)
             inverse_rms = 1.0 / asctile.sqrt(sum_sq / hidden_size + variance_epsilon)
@@ -59,9 +61,9 @@ def attn_residual_kernel(prefix_ptr: asctile.GlobalAddress, bank_ptr: asctile.Gl
         for row in asctile.range(num_valid_blocks + 1, unroll_factor=unroll_factor):
             value = asctile.full([hidden_size], 0, dtype=asctile.float32)
             if row < num_valid_blocks:
-                value = asctile.copy_in(bank_gm, [token * num_valid_blocks + row, 0], [hidden_size])
+                value = asctile.copy_in(bank_gm, [(token * num_valid_blocks + row) * hidden_size], [hidden_size])
             else:
-                value = asctile.copy_in(prefix_gm, [token, 0], [hidden_size])
+                value = asctile.copy_in(prefix_gm, [token * hidden_size], [hidden_size])
             mask = indices_2d == asctile.full([num_candidates_aligned], row, dtype=asctile.int32)
             probability = asctile.reduce_sum(asctile.where(mask, probabilities_2d, 0))
             output_vec = output_vec + value * probability
