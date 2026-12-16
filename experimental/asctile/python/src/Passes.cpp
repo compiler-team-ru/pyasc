@@ -155,6 +155,7 @@ void defineAscTilePasses(py::module& mod)
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_prepare_cv_strategy", createPrepareCVStrategyPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_promote_pure_operations", createPromotePureOpsPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_propagate_buffer_loc", createPropagateBufferLocPass);
+    DEFINE_ADD_PASS_ON(func::FuncOp, "add_reorder_scheduled_ops", createReorderScheduledOpsPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_replace_fp8_ops", createReplaceFp8OpsPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_resolve_auto_location", createResolveAutoLocationPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_split_cube_load", createSplitCubeLoadPass);

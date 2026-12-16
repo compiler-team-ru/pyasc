@@ -219,3 +219,43 @@ def test_flash_attention_mha(profiler, runs, _, seq_len, torch_dtype, s2_unroll,
 
     o_ref = flash_attention_mha_reference(q, k, v, scale_factor).to(torch_dtype)
     torch.testing.assert_close(o, o_ref, atol=1e-2, rtol=1e-2)
+
+
+@pytest.mark.parametrize("_, seq_len, torch_dtype, s2_unroll, block_num", test_cases)
+@pytest.mark.parametrize("ooo_scheduler, num_stages", [
+    pytest.param(False, 1, id="plain"),
+    pytest.param(True, 2, id="auto-schedule-2"),
+    pytest.param(True, 4, id="auto-schedule-4"),
+    pytest.param(True, 8, id="auto-schedule-8"),
+])
+def test_flash_attention_mha_ooo_scheduler_perf(profiler, runs, _, seq_len, torch_dtype, s2_unroll, block_num,
+                                                ooo_scheduler, num_stages, compile_only, backend):
+    """Profile equivalent plain/scheduled MHA launches with the standard NPU profiler.
+
+    The profiler reports the median task duration while skipping the first run,
+    so compilation and first-launch setup do not pollute the timing.
+    """
+    assert seq_len % BR == 0, f"seq_len must be a multiple of BR={BR}"
+    asctile_dtype = asctile.bfloat16 if torch_dtype == torch.bfloat16 else asctile.float16
+    scale_factor = 1.0 / math.sqrt(D)
+    step2 = min(BC, seq_len)
+    mm1_k_step = min(256, 16384 // step2, D)
+    mm2_k_step = min(16384 // D, step2)
+
+    torch.manual_seed(42)
+    q = torch.randn(seq_len, D, dtype=torch_dtype) * 0.5
+    k = torch.randn(seq_len, D, dtype=torch_dtype)
+    v = torch.randn(seq_len, D, dtype=torch_dtype)
+    o = torch.zeros(seq_len, D, dtype=torch_dtype)
+    ws_o = torch.zeros(BR * D, dtype=torch.float32)
+
+    with profiler.profile():
+        for _ in range(runs):
+            flash_attention_mha_kernel[block_num](q, k, v, o, ws_o, seq_len, D, asctile_dtype, scale_factor, step2,
+                                                  s2_unroll, mm1_k_step, mm2_k_step, ooo_scheduler=ooo_scheduler,
+                                                  schedule_num_stages=num_stages)
+    if compile_only:
+        return
+
+    o_ref = flash_attention_mha_reference(q, k, v, scale_factor).to(torch_dtype)
+    torch.testing.assert_close(o, o_ref, atol=1e-2, rtol=1e-2)

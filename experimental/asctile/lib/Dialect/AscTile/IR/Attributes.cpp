@@ -52,6 +52,16 @@ LogicalResult LocalTensorAttr::verifyEncoding(
 }
 
 //===----------------------------------------------------------------------===//
+// OOOSchedulerLoc
+//===----------------------------------------------------------------------===//
+
+Location OOOSchedulerLoc::fuse(Location base, int64_t start)
+{
+    Location marker = get(base->getContext(), start);
+    return FusedLoc::get(base->getContext(), {marker, base});
+}
+
+//===----------------------------------------------------------------------===//
 // AscTileDialect
 //===----------------------------------------------------------------------===//
 
