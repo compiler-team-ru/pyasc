@@ -37,11 +37,11 @@ def compute_rstd_newton_raphson(src: asctile.LocalTensor, epsilon, avg_factor, n
 
 @asctile.jit
 def compute_y(x: asctile.LocalTensor, gamma: asctile.LocalTensor, rstd_f32: asctile.LocalTensor):
-    mul = x.to(asctile.float32) * rstd_f32 * gamma.to(asctile.float32)
+    mul = x.to(asctile.float32) * rstd_f32 * gamma
     return mul.to(x.dtype)
 
 
-@asctile.jit(reuse_alloc=True, vf_fusion=True)
+@asctile.jit(reuse_alloc=True, vf_fusion=2)
 def rms_norm_kernel(x_ptr: asctile.GlobalAddress, gamma_ptr: asctile.GlobalAddress, y_ptr: asctile.GlobalAddress,
                     rstd_ptr: asctile.GlobalAddress, num_row, num_col, num_col_align, block_factor, col_flod_factor,
                     ub_factor, epsilon, avg_factor, last_block_factor):
@@ -54,7 +54,7 @@ def rms_norm_kernel(x_ptr: asctile.GlobalAddress, gamma_ptr: asctile.GlobalAddre
     cur_ub_tails = cur_block_factor - (cur_block_loops - 1) * ub_factor
     base_offset = block_factor * asctile.block_idx()
 
-    gamma = asctile.copy_in(gamma_gm, [0, 0], [1, num_col_align], real_shape=[1, num_col])
+    gamma = asctile.copy_in(gamma_gm, [0, 0], [1, num_col_align], real_shape=[1, num_col]).to(asctile.float32)
     for i in asctile.range(cur_block_loops, unroll_factor=1):  # TODO: fix uf
         cur_ub_factor = cur_ub_tails if i == (cur_block_loops - 1) else ub_factor
         x = asctile.copy_in(x_gm, [base_offset + i * ub_factor, 0], [ub_factor, num_col_align],

@@ -48,6 +48,48 @@ std::set<T> setDiff(const std::set<T>& setA, const std::set<T>& setB)
     return result;
 }
 
+size_t getLoopDepth(Operation* op)
+{
+    size_t depth = 0;
+    while (auto loop = op->getParentOfType<LoopLikeOpInterface>()) {
+        op = loop;
+        ++depth;
+    }
+    return depth;
+}
+
+struct BarrierCandidate {
+    ascvf2::BarrierOp barrier;
+    size_t coveredStoreCount;
+    BarrierCandidate(ascvf2::BarrierOp barrier, size_t coveredStoreCount)
+        : barrier(barrier), coveredStoreCount(coveredStoreCount)
+    {}
+
+    bool isBetter(const BarrierCandidate& other)
+    {
+        if (coveredStoreCount != other.coveredStoreCount)
+            return coveredStoreCount > other.coveredStoreCount;
+        size_t xDepth = getLoopDepth(barrier);
+        size_t yDepth = getLoopDepth(other.barrier);
+        if (xDepth != yDepth)
+            return xDepth < yDepth;
+        return false;
+    }
+};
+
+void resolve(llvm::SmallVector<BarrierCandidate>& activeBarriers)
+{
+    int bestIdx = 0;
+    for (int i = 1; i < activeBarriers.size(); ++i) {
+        if (!activeBarriers[bestIdx].isBetter(activeBarriers[i]))
+            bestIdx = i;
+    }
+    for (int i = 0; i < activeBarriers.size(); ++i) {
+        if (i != bestIdx)
+            activeBarriers[i].barrier.erase();
+    }
+}
+
 struct EraseBarrierPass : public ascvf2::impl::EraseBarrier2Base<EraseBarrierPass> {
     void runOnOperation() override
     {
@@ -76,34 +118,24 @@ struct EraseBarrierPass : public ascvf2::impl::EraseBarrier2Base<EraseBarrierPas
             llvm::copy(uses, std::back_inserter(ops));
         }
         DominanceInfo di;
-        std::set<Operation*> activeStores, intersectedStores;
-        ascvf2::BarrierOp activeBarrier = nullptr;
+        std::set<Operation*> activeStores;
+        llvm::SmallVector<BarrierCandidate> candidates;
         llvm::sort(ops, [&](Operation* lhs, Operation* rhs) { return ascendc::opPrecedes(lhs, rhs, di); });
         for (auto* op : ops) {
             if (isa<vector::TransferReadOp>(op)) {
-                auto diff = setDiff<Operation*>(activeStores, intersectedStores);
-                if (!diff.empty()) {
-                    op->emitWarning("before op absent LocalMemBar");
-                }
-                intersectedStores.clear();
-                activeBarrier = nullptr;
+                resolve(candidates);
+                candidates.clear();
                 activeStores.clear();
             }
             if (isa<vector::TransferWriteOp>(op)) {
                 activeStores.insert(op);
             }
             if (auto barrierOp = dyn_cast<ascvf2::BarrierOp>(op)) {
-                // greedily choose the last available barrier
-                if (activeBarrier) {
-                    activeBarrier.erase();
-                    activeBarrier = nullptr;
-                }
                 if (activeStores.empty()) {
                     barrierOp.erase();
-                } else {
-                    activeBarrier = barrierOp;
-                    intersectedStores = activeStores;
+                    continue;
                 }
+                candidates.push_back(BarrierCandidate{barrierOp, activeStores.size()});
             }
         }
     }
