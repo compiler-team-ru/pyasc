@@ -47,9 +47,8 @@ ComputeUnit classifyOperation(Operation* op)
 {
     if (isa<CubeGroupOp, VectorGroupOp>(op))
         return ComputeUnit::Neither;
-    // SyncAll can be moved inside IS_AIV block only if has IsAIVOnly == true.
-    if (isa<ascendc::SyncAllHardOp>(op))
-        return ComputeUnit::Vector;
+    if (auto syncOp = dyn_cast<ascendc::SyncAllHardOp>(op))
+        return syncOp.getIsAIVOnly() ? ComputeUnit::Vector : ComputeUnit::Neither;
     if (isa<LoadOp>(op))
         return classifyByTileType(op->getResult(0).getType());
     if (isa<StoreOp, CopyOp, StoreFixpipeOp, CopyFixpipeOp, AtomicRMWOp>(op))

@@ -64,3 +64,13 @@ LogicalResult mlir::ascendc::printOperation(CodeEmitter& emitter, ascendc::RlsBu
        << op.getMode() << ")";
     return success();
 }
+
+LogicalResult mlir::ascendc::printOperation(CodeEmitter& emitter, ascendc::SyncAllHardOp op)
+{
+    auto& os = emitter.ostream();
+    os << ascNamespace << "::" << op.getAPIName();
+    if (!op.getIsAIVOnly())
+        os << "<false>";
+    os << "()";
+    return success();
+}

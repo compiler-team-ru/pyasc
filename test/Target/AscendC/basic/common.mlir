@@ -138,10 +138,12 @@ func.func @emit_sync_all_soft(
 
 // CHECK-LABEL: void emit_sync_all_hard() {
 // CHECK-NEXT:   AscendC::SyncAll();
+// CHECK-NEXT:   AscendC::SyncAll<false>();
 // CHECK-NEXT:   return;
 // CHECK-NEXT: }
 func.func @emit_sync_all_hard() {
   ascendc.sync_all_hard {isAIVOnly}
+  ascendc.sync_all_hard
   return
 }
 

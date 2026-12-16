@@ -87,7 +87,7 @@ def SyncAllSoftOp : APIOp<"sync_all_soft", "SyncAll", [AscFunc]> {
   let paramTypeLists = [0, 0, 0];
 }
 
-def SyncAllHardOp : APIOp<"sync_all_hard", "SyncAll", [AscFunc]> {
+def SyncAllHardOp : APIOp<"sync_all_hard", "SyncAll"> {
   let arguments = (ins UnitAttr:$isAIVOnly);
   let paramTypeLists = [];
   let assemblyFormat = "attr-dict";
