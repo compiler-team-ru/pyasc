@@ -433,7 +433,7 @@ def sinkhorn_bwd_kernel(grad_ptr: asctile.GlobalAddress, x_ptr: asctile.GlobalAd
     idx_inv_1d = asctile.copy_in(idx_inv_gm, [0], [BATCH * MHC * MHC_PAD])
     idx_432 = asctile.reshape(idx_f_1d, [MHC, BATCH * MHC_PAD])
     idx_168 = asctile.reshape(idx_inv_1d, [TILE_ROWS, MHC_PAD])
-    mask = asctile.copy_in(mask_gm, [0], [1, MHC_PAD])
+    mask = asctile.copy_in(mask_gm, [0], [MHC_PAD]).expand_dims(0)
 
     for grp in range(asctile.block_idx(), n_groups, asctile.block_num()):
         base = grp * TILE_ROWS

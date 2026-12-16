@@ -127,7 +127,7 @@ def kda_chunk_delta_h_kernel(k_ptr: asctile.GlobalAddress, v_ptr: asctile.Global
         if use_gk:
             last_idx = min((i_t + 1) * bt, t) - 1
             gk_row_offset = bos_v + last_idx
-            gk_last1 = asctile.copy_in(gk_gm, [gk_row_offset, sb_off], [k1_half])
+            gk_last1 = asctile.copy_in(gk_gm, [gk_row_offset, sb_off], [1, k1_half]).ravel()
             if use_exp2:
                 gk_exp1 = asctile.exp2(gk_last1)
             else:
@@ -135,7 +135,7 @@ def kda_chunk_delta_h_kernel(k_ptr: asctile.GlobalAddress, v_ptr: asctile.Global
             gk_exp1_col = gk_exp1.expand_dims(1)
             b_h1 = b_h1 * gk_exp1_col
             if k2 > 0:
-                gk_last2 = asctile.copy_in(gk_gm, [gk_row_offset, k1 + sb_off2], [k2_half])
+                gk_last2 = asctile.copy_in(gk_gm, [gk_row_offset, k1 + sb_off2], [1, k2_half]).ravel()
                 if use_exp2:
                     gk_exp2 = asctile.exp2(gk_last2)
                 else:

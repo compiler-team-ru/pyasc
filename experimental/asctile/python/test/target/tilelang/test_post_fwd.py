@@ -54,18 +54,21 @@ def post_fwd_kernel(x_ptr: asctile.GlobalAddress, residual_ptr: asctile.GlobalAd
                     out_ptr: asctile.GlobalAddress, num_tokens: int, hidden: int, H_TILE: asctile.ConstExpr[int],
                     MHC: asctile.ConstExpr[int] = MHC, MHC_PAD: asctile.ConstExpr[int] = MHC_PAD):
     # Flatten to 2D because 3D copy_in has a blockCount codegen bug.
-    # post/comb use MHC_PAD columns for 32-byte alignment; this form reads only the MHC real elements.
+    # post/comb and the wide row vectors are read as flat 1D tensors: an fp32 [MHC] = 16 B tile
+    # violates the 32-byte last-dimension alignment required for rank >= 2 UB tiles, and a 1D tile
+    # avoids the extra [1, n] -> ravel round trip that costs an UB block in reuse_alloc.
+    # Rows are MHC_PAD wide, so every [tok * MHC_PAD] offset is 32-byte aligned.
     # Unpadded output rows are disjoint per token; MHC_PAD rows would double GM-store traffic.
-    x_gm = asctile.global_tensor(x_ptr, [num_tokens, hidden])
-    res_gm = asctile.global_tensor(residual_ptr, [num_tokens * MHC, hidden])
-    post_gm = asctile.global_tensor(post_mix_ptr, [num_tokens, MHC_PAD])
-    comb_gm = asctile.global_tensor(comb_mix_ptr, [num_tokens * MHC, MHC_PAD])
+    x_gm = asctile.global_tensor(x_ptr, [num_tokens * hidden])
+    res_1d = asctile.global_tensor(residual_ptr, [num_tokens * MHC * hidden])
+    post_gm = asctile.global_tensor(post_mix_ptr, [num_tokens * MHC_PAD])
+    comb_gm = asctile.global_tensor(comb_mix_ptr, [num_tokens * MHC * MHC_PAD])
     out_gm = asctile.global_tensor(out_ptr, [num_tokens * MHC, hidden])
 
     for tok in range(asctile.block_idx(), num_tokens, asctile.block_num()):
         cbase = tok * MHC
         obase = tok * MHC
-        post = asctile.copy_in(post_gm, [tok, 0], [MHC])  # [MHC] fp32
+        post = asctile.copy_in(post_gm, [tok * MHC_PAD], [MHC])  # [MHC] fp32
         post_2d = asctile.expand_dims(post, 1)  # [MHC, 1]
 
         # Preload the next tile before computing the current one to overlap MTE2 and V-pipe work.
@@ -73,18 +76,18 @@ def post_fwd_kernel(x_ptr: asctile.GlobalAddress, residual_ptr: asctile.GlobalAd
         # Named per-mi rows are required because codegen does not track list mutation across iterations;
         # static_range unrolls the loop and folds each if/elif branch.
         # H_TILE=3008 is the UB limit; 3072 overflows.
-        x_cur = asctile.copy_in(x_gm, [tok, 0], [H_TILE])  # [H_TILE] bf16
-        res_cur_0 = asctile.copy_in(res_gm, [cbase + 0, 0], [H_TILE])
-        res_cur_1 = asctile.copy_in(res_gm, [cbase + 1, 0], [H_TILE])
-        res_cur_2 = asctile.copy_in(res_gm, [cbase + 2, 0], [H_TILE])
-        res_cur_3 = asctile.copy_in(res_gm, [cbase + 3, 0], [H_TILE])
+        x_cur = asctile.copy_in(x_gm, [tok * hidden], [H_TILE])  # [H_TILE] bf16
+        res_cur_0 = asctile.copy_in(res_1d, [(cbase + 0) * hidden], [H_TILE])
+        res_cur_1 = asctile.copy_in(res_1d, [(cbase + 1) * hidden], [H_TILE])
+        res_cur_2 = asctile.copy_in(res_1d, [(cbase + 2) * hidden], [H_TILE])
+        res_cur_3 = asctile.copy_in(res_1d, [(cbase + 3) * hidden], [H_TILE])
 
         for h_off in asctile.range(0, hidden - H_TILE, H_TILE):
-            x_next = asctile.copy_in(x_gm, [tok, h_off + H_TILE], [H_TILE])
-            res_next_0 = asctile.copy_in(res_gm, [cbase + 0, h_off + H_TILE], [H_TILE])
-            res_next_1 = asctile.copy_in(res_gm, [cbase + 1, h_off + H_TILE], [H_TILE])
-            res_next_2 = asctile.copy_in(res_gm, [cbase + 2, h_off + H_TILE], [H_TILE])
-            res_next_3 = asctile.copy_in(res_gm, [cbase + 3, h_off + H_TILE], [H_TILE])
+            x_next = asctile.copy_in(x_gm, [tok * hidden + h_off + H_TILE], [H_TILE])
+            res_next_0 = asctile.copy_in(res_1d, [(cbase + 0) * hidden + h_off + H_TILE], [H_TILE])
+            res_next_1 = asctile.copy_in(res_1d, [(cbase + 1) * hidden + h_off + H_TILE], [H_TILE])
+            res_next_2 = asctile.copy_in(res_1d, [(cbase + 2) * hidden + h_off + H_TILE], [H_TILE])
+            res_next_3 = asctile.copy_in(res_1d, [(cbase + 3) * hidden + h_off + H_TILE], [H_TILE])
 
             x_fp32 = asctile.cast(x_cur, asctile.float32)
             out_tile = post_2d * asctile.expand_dims(x_fp32, 0)  # [MHC, H_TILE] fp32
@@ -98,7 +101,7 @@ def post_fwd_kernel(x_ptr: asctile.GlobalAddress, residual_ptr: asctile.GlobalAd
                     res_row = res_cur_2
                 else:
                     res_row = res_cur_3
-                comb_row = asctile.copy_in(comb_gm, [cbase + mi, 0], [MHC])  # [MHC] fp32
+                comb_row = asctile.copy_in(comb_gm, [(cbase + mi) * MHC_PAD], [MHC])  # [MHC] fp32
                 res_row_fp32 = asctile.cast(res_row, asctile.float32)
                 # [MHC, 1] * [1, H_TILE] -> [MHC, H_TILE]
                 out_tile = out_tile + asctile.expand_dims(comb_row, 1) * asctile.expand_dims(res_row_fp32, 0)
@@ -123,7 +126,7 @@ def post_fwd_kernel(x_ptr: asctile.GlobalAddress, residual_ptr: asctile.GlobalAd
                 res_row = res_cur_2
             else:
                 res_row = res_cur_3
-            comb_row = asctile.copy_in(comb_gm, [cbase + mi, 0], [MHC])
+            comb_row = asctile.copy_in(comb_gm, [(cbase + mi) * MHC_PAD], [MHC])
             res_row_fp32 = asctile.cast(res_row, asctile.float32)
             out_tile = out_tile + asctile.expand_dims(comb_row, 1) * asctile.expand_dims(res_row_fp32, 0)
         asctile.copy_out(asctile.cast(out_tile, asctile.bfloat16), out_gm, [obase, h_off_last])
@@ -240,18 +243,18 @@ for (uint16_t c = 0; c < num_chunks; ++c) {{
         cbase = tok * MHC
         obase = tok * MHC
         comb = asctile.copy_in(comb_gm, [cbase, 0], [MHC, MHC_PAD])  # [mi, mo_pad] fp32
-        post = asctile.copy_in(post_gm, [tok, 0], [MHC_PAD])  # [mo_pad] fp32
+        post = asctile.copy_in(post_gm, [tok, 0], [1, MHC_PAD]).ravel()  # [mo_pad] fp32
 
         # Preload the next tile before computing the current one to overlap MTE2 and V-pipe work.
         # Five live tile buffers need 36*H_TILE*2 bytes plus overhead, so large tiles use the other path.
         # ConstExpr folds the branch, avoiding scf.if stripping local UB attributes from yielded tensors.
         if H_TILE <= 2560:
             res_cur = asctile.copy_in(res_gm, [cbase, 0], [MHC, H_TILE])  # [mi, h] bf16
-            x_cur = asctile.copy_in(x_gm, [tok, 0], [H_TILE])  # [h] bf16
+            x_cur = asctile.copy_in(x_gm, [tok, 0], [1, H_TILE]).ravel()  # [h] bf16
 
             for h_off in asctile.range(0, hidden - H_TILE, H_TILE):
                 res_next = asctile.copy_in(res_gm, [cbase, h_off + H_TILE], [MHC, H_TILE])
-                x_next = asctile.copy_in(x_gm, [tok, h_off + H_TILE], [H_TILE])
+                x_next = asctile.copy_in(x_gm, [tok, h_off + H_TILE], [1, H_TILE]).ravel()
                 out_tile = asctile.inline_vf(_vf_code, [MHC, H_TILE], asctile.bfloat16, [comb, res_cur, post, x_cur])
                 asctile.copy_out(out_tile, out_gm, [obase, h_off])
                 res_cur = res_next
@@ -264,7 +267,7 @@ for (uint16_t c = 0; c < num_chunks; ++c) {{
             # Larger tiles fit only three live buffers, so do not pipeline them.
             for h_off in asctile.range(0, hidden, H_TILE, unroll_factor=2):
                 res = asctile.copy_in(res_gm, [cbase, h_off], [MHC, H_TILE])  # [mi, h] bf16
-                x = asctile.copy_in(x_gm, [tok, h_off], [H_TILE])  # [h] bf16
+                x = asctile.copy_in(x_gm, [tok, h_off], [1, H_TILE]).ravel()  # [h] bf16
                 out_tile = asctile.inline_vf(_vf_code, [MHC, H_TILE], asctile.bfloat16, [comb, res, post, x])
                 asctile.copy_out(out_tile, out_gm, [obase, h_off])
 

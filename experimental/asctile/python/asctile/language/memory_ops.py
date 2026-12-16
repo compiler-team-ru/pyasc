@@ -148,7 +148,7 @@ def copy(src: LocalTensor, offsets: Optional[Iterable[RuntimeInt]] = None, shape
     check_type("distrib", distrib, Optional[DistribMode])
     location = src.location if location is None else verify_location(location)
     if shape is not None:
-        shape = verify_shape(shape, src.rank)
+        shape = verify_shape(shape, size=src.rank)
     if offsets is None:
         offsets = (0, ) * len(src.shape)
     else:
@@ -272,7 +272,7 @@ def copy_in(src: GlobalTensor, offsets: Iterable[RuntimeInt], shape: Optional[It
     if shape is None:
         handle = builder.create_asctile_GetValueOp(src.dtype.to_ir(), src.to_ir(), offsets)
         return PlainValue(handle)
-    shape = verify_shape(shape, src.rank)
+    shape = verify_shape(shape, size=src.rank)
     ir_type = asctile.ir.get_asctile_LocalTensorType(list(shape), src.dtype.to_ir(), location)
     if pad_value is not None and real_shape is None:
         real_shape = shape

@@ -52,7 +52,7 @@ def rope_kernel(x_ptr: asctile.GlobalAddress, y_ptr: asctile.GlobalAddress, cs_p
         x = asctile.copy_in(x_gm, [row, 0], [heads_per_tile, rot_dim])
         x0 = asctile.copy(x, [0, 0], [heads_per_tile, half_d])
         x1 = asctile.copy(x, [0, half_d], [heads_per_tile, half_d])
-        cs = asctile.copy_in(cs_gm, [position, 0], [rot_dim])
+        cs = asctile.copy_in(cs_gm, [position, 0], [1, rot_dim]).ravel()
         cos = asctile.copy(cs, [0], [half_d])
         sin = asctile.copy(cs, [half_d], [half_d])
         cosb = asctile.broadcast_to(cos, heads_per_tile, half_d)
