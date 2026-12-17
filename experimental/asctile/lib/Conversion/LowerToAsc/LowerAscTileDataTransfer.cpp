@@ -196,112 +196,6 @@ void setCopyDirection(ascendc::DataCopyOp op, Value src, Value dst)
 
 void setCopyDirection(ascendc::DataCopyOp op) { setCopyDirection(op, op.getSrc(), op.getDst()); }
 
-struct ConvertLoadToUB : ConvertOp<asctile::LoadOp> {
-    using ConvertOp::ConvertOp;
-    using ConvertOp::createTensorOp;
-
-    LogicalResult matchAndRewrite(asctile::LoadOp op, ConvertRewriter& rewriter) const override
-    {
-        auto opType = op.getType();
-        auto dstLoc = opType.getLoc();
-        if (dstLoc != asctile::TensorLocation::UB || op->hasAttr(asctile::attr::transposeDims))
-            return failure();
-        auto loc = op.getLoc();
-        auto offsets = op.getOffsets();
-        TensorInfo srcInfo = prepareTensorInfo(rewriter, loc, op.getBase(), offsets);
-        auto dst = createTensorOp(rewriter, loc, opType, locationToPosition(dstLoc)).getResult();
-        auto dstType = dst.getType();
-        auto dstShape = dstType.getShape();
-        ascir::ConstantOpBuilder consts(rewriter);
-        auto const0 = consts.i32(0);
-        auto const1 = consts.i32(1);
-        auto padValue = rewriter.getRemappedValue(op.getPadValue());
-        auto typeSizeValue = consts.i32(ascendc::getElementTypeSize(dstType));
-        Value dstLastDim = consts.i32(dstShape.back());
-        Value srcLastDim = srcInfo.shape.back();
-        Value tailElementsLastDim = rewriter.create<arith::SubIOp>(loc, srcLastDim, offsets.back());
-        auto tailNegCond = rewriter.create<arith::CmpIOp>(loc, arith::CmpIPredicate::slt, tailElementsLastDim, const0);
-        Value tailElements = rewriter.create<arith::SelectOp>(loc, tailNegCond, const0, tailElementsLastDim);
-        Value minTailElements = rewriter.create<arith::MinSIOp>(loc, dstLastDim, tailElements);
-        Value blockLen, srcStrideElements;
-        auto realShape = op.getRealShape();
-        auto hasRealShape = !realShape.empty();
-        if (hasRealShape) {
-            Value realLastDim = rewriter.getRemappedValue(realShape.back());
-            Value realTailElements = rewriter.create<arith::MinSIOp>(loc, realLastDim, tailElements);
-            blockLen = rewriter.create<arith::MulIOp>(loc, realTailElements, typeSizeValue);
-            srcStrideElements = rewriter.create<arith::SubIOp>(loc, srcLastDim, realTailElements);
-        } else {
-            blockLen = rewriter.create<arith::MulIOp>(loc, minTailElements, typeSizeValue);
-            srcStrideElements = rewriter.create<arith::SubIOp>(loc, srcLastDim, minTailElements);
-        }
-        auto ubBlockSizeValue = consts.i32(ascendc::ubBlockSize);
-        auto blockLenRemainder = rewriter.create<arith::RemSIOp>(loc, blockLen, ubBlockSizeValue);
-        auto remainderIsZero = rewriter.create<arith::CmpIOp>(loc, arith::CmpIPredicate::eq, blockLenRemainder, const0);
-        auto rightPadBytes = rewriter.create<arith::SelectOp>(
-            loc, remainderIsZero, const0, rewriter.create<arith::SubIOp>(loc, ubBlockSizeValue, blockLenRemainder));
-        auto alignedBlockSize = rewriter.create<arith::AddIOp>(loc, blockLen, rightPadBytes);
-        auto rowSizeBytes = rewriter.create<arith::MulIOp>(loc, dstLastDim, typeSizeValue);
-        if (hasRealShape) {
-            auto hasGap =
-                rewriter.create<arith::CmpIOp>(loc, arith::CmpIPredicate::sgt, rowSizeBytes, alignedBlockSize);
-            auto ifHasGap = rewriter.create<scf::IfOp>(loc, hasGap, false);
-            ConvertRewriter::InsertionGuard guard(rewriter);
-            rewriter.setInsertionPointToStart(ifHasGap.thenBlock());
-            rewriter.create<ascendc::DuplicateL2Op>(loc, dst, padValue, const0);
-        }
-        Value blockCount = const1;
-        if (dstShape.size() > 1) {
-            // innerRows = max(0, min(srcRows, dstRows + offsetRows) - offsetRows)
-            // If realShape is provided, further limit innerRows to realShape[0]
-            auto srcRows = srcInfo.shape[0];
-            auto dstRows = consts.i32(dstShape[0]);
-            auto offsetRows = offsets[0];
-            auto endPos = rewriter.create<arith::AddIOp>(loc, dstRows, offsetRows);
-            auto clampedEnd = rewriter.create<arith::MinSIOp>(loc, srcRows, endPos);
-            auto rowCount = rewriter.create<arith::SubIOp>(loc, clampedEnd, offsetRows);
-            Value innerRows = rewriter.create<arith::MaxSIOp>(loc, const0, rowCount);
-            if (!realShape.empty()) {
-                Value realRows = rewriter.getRemappedValue(realShape[0]);
-                innerRows = rewriter.create<arith::MinSIOp>(loc, innerRows, realRows);
-            }
-            blockCount = innerRows;
-            if (hasRealShape) {
-                auto padRows = rewriter.create<arith::SubIOp>(loc, dstRows, innerRows);
-                auto padRowsIsPositive =
-                    rewriter.create<arith::CmpIOp>(loc, arith::CmpIPredicate::sgt, padRows, const0);
-                auto ifPadRows = rewriter.create<scf::IfOp>(loc, padRowsIsPositive, false);
-                ConvertRewriter::InsertionGuard guard(rewriter);
-                rewriter.setInsertionPointToStart(ifPadRows.thenBlock());
-                auto dstCols = consts.i32(dstShape.back());
-                auto padOffset = rewriter.create<arith::MulIOp>(loc, innerRows, dstCols);
-                auto padTensor = rewriter.create<ascendc::LocalTensorSubIndexOp>(loc, dstType, dst, padOffset);
-                auto padCalCount = rewriter.create<arith::MulIOp>(loc, padRows, dstCols);
-                auto dupOp = rewriter.create<ascendc::DuplicateL2Op>(loc, padTensor, padValue, padCalCount);
-                dupOp->setAttr(ascendc::attr::calCountSet, rewriter.getUnitAttr());
-            }
-        }
-        auto srcStride = rewriter.create<arith::MulIOp>(loc, srcStrideElements, typeSizeValue);
-        auto rightPadElements = rewriter.create<arith::DivSIOp>(loc, rightPadBytes, typeSizeValue);
-        auto dstStrideBytes = rewriter.create<arith::SubIOp>(loc, rowSizeBytes, alignedBlockSize);
-        auto dstStrideDataBlocks = rewriter.create<arith::DivSIOp>(loc, dstStrideBytes, ubBlockSizeValue);
-        auto ui32Type = rewriter.getIntegerType(32, false);
-        auto extParams = rewriter.create<ascendc::ConstructOp>(
-            loc, rewriter.getType<ascendc::DataCopyExtParamsType>(),
-            ValueRange{blockCount, blockLen, srcStride, dstStrideDataBlocks, const0},
-            rewriter.getTypeArrayAttr({rewriter.getIntegerType(16, false), ui32Type, ui32Type, ui32Type, ui32Type}));
-        auto padExtParams = rewriter.create<ascendc::ConstructOp>(
-            loc, rewriter.getType<ascendc::DataCopyPadExtParamsType>(getElementTypeOrSelf(dstType)),
-            ValueRange{const1, const0, rightPadElements, padValue},
-            rewriter.getTypeArrayAttr(
-                {rewriter.getI32Type(), rewriter.getI32Type(), rewriter.getIntegerType(8, false), padValue.getType()}));
-        auto copyOp = rewriter.create<ascendc::DataCopyPadExtL0Op>(loc, dst, srcInfo.tensor, extParams, padExtParams);
-        setCopyDirection(copyOp);
-        rewriter.replaceOp(op, dst);
-        return success();
-    }
-};
-
 struct ConvertLoadToUBWithTranspose : ConvertOp<asctile::LoadOp> {
     using ConvertOp::ConvertOp;
     using ConvertOp::createTensorOp;
@@ -1735,10 +1629,10 @@ struct LowerAscTileDataTransferPass
         RewritePatternSet patterns(context);
         patterns.insert<
             //
-            ConvertLoadToUB, ConvertLoadToUBWithTranspose, ConvertLoadToL1, ConvertStore, ConvertStoreFixpipe,
-            ConvertCopyL1ToL0, ConvertCopyUBToUB, ConvertCopyUBToL1, ConvertCopyL1ToBT, ConvertGetValue,
-            ConvertSetValue, ConvertCopyFixpipe, ConvertStoreWithTranspose, ConvertGather, ConvertScatter,
-            ConvertReindex, ConvertCopyL1ToL0MxScale, ConvertLoadToL1MxScale
+            ConvertLoadToUBWithTranspose, ConvertLoadToL1, ConvertStore, ConvertStoreFixpipe, ConvertCopyL1ToL0,
+            ConvertCopyUBToUB, ConvertCopyUBToL1, ConvertCopyL1ToBT, ConvertGetValue, ConvertSetValue,
+            ConvertCopyFixpipe, ConvertStoreWithTranspose, ConvertGather, ConvertScatter, ConvertReindex,
+            ConvertCopyL1ToL0MxScale, ConvertLoadToL1MxScale
             //
             >(converter, context);
         auto op = getOperation();

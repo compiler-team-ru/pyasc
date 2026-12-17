@@ -11,6 +11,7 @@
 #include "asctile/Dialect/AscBuf/IR/AscBuf.h"
 #include "asctile/Dialect/AscBuf/Transforms/Passes.h"
 #include "asctile/Dialect/AscTile/IR/AscTile.h"
+#include "asctile/Dialect/AscTile/Utils/Attributes.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Bufferization/IR/Bufferization.h"
@@ -45,12 +46,21 @@ Value allocTensor(OpBuilder& builder, Value base)
 struct ConvertLoad : OpConversionPattern<asctile::LoadOp> {
     using OpConversionPattern::OpConversionPattern;
 
+    static bool isLoadToUB(asctile::LoadOp op)
+    {
+        auto dstLoc = op.getType().getLoc();
+        return (dstLoc == asctile::TensorLocation::UB && !op->hasAttr(asctile::attr::transposeDims));
+    }
+
     LogicalResult matchAndRewrite(
         asctile::LoadOp op, asctile::LoadOp::Adaptor, ConversionPatternRewriter& rewriter) const override
     {
+        auto opType = op.getType();
+        Value cst0 = rewriter.create<arith::ConstantOp>(op.getLoc(), rewriter.getI32IntegerAttr(0));
+        SmallVector<Value, 4> dstOffset(opType.getShape().size(), cst0);
         auto output = allocTensor(rewriter, op);
         rewriter.replaceOpWithNewOp<ascbuf::CopyOp>(
-            op, op.getType(), op.getBase(), op.getOffsets(), output, ValueRange{});
+            op, opType, op.getBase(), op.getOffsets(), output, dstOffset, op.getPadValue(), op.getRealShape());
         return success();
     }
 };
@@ -62,7 +72,8 @@ struct ConvertStore : OpConversionPattern<asctile::StoreOp> {
         asctile::StoreOp op, asctile::StoreOp::Adaptor, ConversionPatternRewriter& rewriter) const override
     {
         rewriter.create<ascbuf::CopyOp>(
-            op.getLoc(), op.getBase().getType(), op.getValue(), ValueRange{}, op.getBase(), op.getOffsets());
+            op.getLoc(), op.getBase().getType(), op.getValue(), ValueRange{}, op.getBase(), op.getOffsets(), Value(),
+            ValueRange{});
         rewriter.eraseOp(op);
         return success();
     }
@@ -76,7 +87,7 @@ struct ConvertCopy : OpConversionPattern<asctile::CopyOp> {
     {
         auto output = allocTensor(rewriter, op);
         rewriter.replaceOpWithNewOp<ascbuf::CopyOp>(
-            op, op.getType(), op.getBase(), op.getOffsets(), output, ValueRange{});
+            op, op.getType(), op.getBase(), op.getOffsets(), output, ValueRange{}, Value(), ValueRange{});
         return success();
     }
 };
@@ -164,13 +175,15 @@ struct TileToBufPass : public ascbuf::impl::TileToBufBase<TileToBufPass> {
         target.addLegalDialect<ascbuf::AscBufDialect>();
         target.addDynamicallyLegalOp<arith::ConstantOp>(
             [](arith::ConstantOp op) { return !isa<asctile::LocalTensorType>(op.getType()); });
+        target.addDynamicallyLegalOp<asctile::LoadOp>([](asctile::LoadOp op) { return !ConvertLoad::isLoadToUB(op); });
         target.markUnknownOpDynamicallyLegal([](Operation* op) {
             return !op->hasTrait<OpTrait::Elementwise>() || llvm::none_of(op->getResultTypes(), [](Type t) {
                 return isa<asctile::LocalTensorType, asctile::GlobalTensorType>(t);
             }) || !ConvertElementwise::getElementwiseKind(op);
         });
         RewritePatternSet patterns(context);
-        patterns.add<ConvertElementwise, ConvertSplatConstant>(context); // TODO: ConvertLoad, ConvertStore, ConvertCopy
+        patterns.add<ConvertElementwise, ConvertLoad, ConvertSplatConstant>(
+            context); // TODO: ConvertLoad for Cube locations, ConvertStore, ConvertCopy
         if (applyFullConversion(funcOp, target, std::move(patterns)).failed())
             signalPassFailure();
     }

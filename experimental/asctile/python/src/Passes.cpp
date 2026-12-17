@@ -64,6 +64,7 @@ void defineAscBufPasses(py::module& mod)
 
     // AscBufToAscendC
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_ascbuf", createLowerAscBufPass);
+    DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_ascbuf_copy", createLowerAscBufCopyPass);
 }
 
 void defineAscendCPasses(py::module& mod)

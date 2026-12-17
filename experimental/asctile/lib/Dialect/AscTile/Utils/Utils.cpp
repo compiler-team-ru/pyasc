@@ -71,5 +71,18 @@ Value materializeSplatValue(OpBuilder& builder, Value cstTile)
     return builder.create<arith::ConstantOp>(cstTile.getLoc(), cast<TypedAttr>(cast<Attribute>(splat)));
 }
 
+bool isInLocation(Value buffer, int64_t loc)
+{
+    auto type = buffer.getType();
+    if (auto memrefType = dyn_cast<MemRefType>(type)) {
+        auto integerSpace = dyn_cast_if_present<IntegerAttr>(memrefType.getMemorySpace());
+        return integerSpace && integerSpace.getValue().getSExtValue() == loc;
+    }
+    if (auto tensorType = dyn_cast<asctile::LocalTensorType>(type)) {
+        return static_cast<int64_t>(tensorType.getLoc()) == loc;
+    }
+    return false;
+}
+
 } // namespace asctile
 } // namespace mlir

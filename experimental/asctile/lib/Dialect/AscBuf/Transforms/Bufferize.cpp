@@ -14,6 +14,7 @@
 
 #include "ascir/Dialect/Asc/IR/Asc.h"
 
+#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Bufferization/IR/Bufferization.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
@@ -22,6 +23,7 @@
 #include "mlir/IR/TypeRange.h"
 #include "mlir/IR/ValueRange.h"
 #include "mlir/Transforms/DialectConversion.h"
+#include "llvm/ADT/STLExtras.h"
 
 namespace mlir {
 namespace ascbuf {
@@ -33,6 +35,34 @@ namespace ascbuf {
 using namespace mlir;
 
 namespace {
+
+// A global tensor may only be bufferized once every user works on memrefs.
+// Consumers are ascbuf.copy and (recursively) arith.bitcast over a bufferizable
+// tensor. Other consumers (e.g. asctile.store) still expect a tensor, so a
+// tensor feeding them must stay in tensor form.
+bool isBufferizableUser(Operation* user)
+{
+    if (isa<ascbuf::CopyOp>(user))
+        return true;
+    if (auto bitcast = dyn_cast<arith::BitcastOp>(user))
+        return llvm::all_of(bitcast->getUsers(), isBufferizableUser);
+    return false;
+}
+
+bool canBufferizeGlobalTensor(asctile::TensorOp op) { return llvm::all_of(op->getUsers(), isBufferizableUser); }
+
+asctile::TensorOp findRootGlobalTensor(Value value)
+{
+    while (Operation* def = value.getDefiningOp()) {
+        if (auto tensorOp = dyn_cast<asctile::TensorOp>(def))
+            return tensorOp;
+        auto bitcast = dyn_cast<arith::BitcastOp>(def);
+        if (!bitcast)
+            return nullptr;
+        value = bitcast.getIn();
+    }
+    return nullptr;
+}
 
 struct ConvertBufferizableOp : OpInterfaceConversionPattern<ascbuf::BufferOp> {
     using OpInterfaceConversionPattern::OpInterfaceConversionPattern;
@@ -54,6 +84,31 @@ struct ConvertBufferizableOp : OpInterfaceConversionPattern<ascbuf::BufferOp> {
         if (rewriter.getRemappedValues(newOp.getTemps(), temps).failed())
             return failure();
         newOp.getTempsMutable().assign(temps);
+
+        // Global tensors are not part of the DPS input/output/temp groups (e.g. the
+        // source of a GM -> UB copy), so they are still tensor-typed at this point.
+        // If the producer is bufferized, use its remapped value. Otherwise the
+        // global tensor stays in tensor form for its non-bufferizable users (e.g.
+        // asctile.store), so build a dedicated ascbuf.global_buffer view over the
+        // same base for this copy.
+        rewriter.setInsertionPoint(newOp);
+        for (OpOperand& operand : newOp->getOpOperands()) {
+            if (!isa<asctile::GlobalTensorType>(operand.get().getType()))
+                continue;
+            auto root = findRootGlobalTensor(operand.get());
+            if (root && !canBufferizeGlobalTensor(root)) {
+                auto rootType = typeConverter->convertType<MemRefType>(root.getType());
+                Value buffer =
+                    rewriter.create<ascbuf::GlobalBufferOp>(op.getLoc(), rootType, root.getBase(), root.getSizes());
+                auto operandType = typeConverter->convertType<MemRefType>(operand.get().getType());
+                if (operandType != rootType)
+                    buffer = rewriter.create<arith::BitcastOp>(op.getLoc(), operandType, buffer);
+                operand.set(buffer);
+            } else {
+                operand.set(rewriter.getRemappedValue(operand.get()));
+            }
+        }
+
         rewriter.replaceOp(op, outputs);
         return success();
     }
@@ -85,6 +140,30 @@ struct ConvertGlobalTensor : OpConversionPattern<asctile::TensorOp> {
     }
 };
 
+// An arith.bitcast on a global tensor is bufferized together with its producer
+// when the whole chain feeds only copies.
+bool isBufferizableGlobalBitcast(arith::BitcastOp op)
+{
+    if (!isa<asctile::GlobalTensorType>(op.getIn().getType()) || !isa<asctile::GlobalTensorType>(op.getType()))
+        return false;
+    auto root = findRootGlobalTensor(op.getIn());
+    return root && canBufferizeGlobalTensor(root);
+}
+
+struct ConvertGlobalBitcast : OpConversionPattern<arith::BitcastOp> {
+    using OpConversionPattern::OpConversionPattern;
+
+    LogicalResult matchAndRewrite(
+        arith::BitcastOp op, arith::BitcastOp::Adaptor adaptor, ConversionPatternRewriter& rewriter) const override
+    {
+        if (!isBufferizableGlobalBitcast(op))
+            return failure();
+        auto type = typeConverter->convertType(op.getType());
+        rewriter.replaceOpWithNewOp<arith::BitcastOp>(op, type, adaptor.getIn());
+        return success();
+    }
+};
+
 struct BufferizePass : public ascbuf::impl::BufferizeBase<BufferizePass> {
     void runOnOperation() override
     {
@@ -108,12 +187,17 @@ struct BufferizePass : public ascbuf::impl::BufferizeBase<BufferizePass> {
         MLIRContext* context = &getContext();
         ConversionTarget target(*context);
         target.addIllegalOp<bufferization::AllocTensorOp>();
+        target.addDynamicallyLegalOp<asctile::TensorOp>(
+            [](asctile::TensorOp op) { return !canBufferizeGlobalTensor(op); });
+        target.addDynamicallyLegalOp<arith::BitcastOp>(
+            [](arith::BitcastOp op) { return !isBufferizableGlobalBitcast(op); });
         target.markUnknownOpDynamicallyLegal([](Operation* op) {
             auto dps = dyn_cast<ascbuf::BufferOp>(op);
             return !dps || dps.hasPureBufferSemantics();
         });
         RewritePatternSet patterns(context);
-        patterns.add<ConvertBufferizableOp, ConvertAllocTensor>(typeConverter, context); // TODO: ConvertGlobalTensor
+        patterns.add<ConvertBufferizableOp, ConvertAllocTensor, ConvertGlobalTensor, ConvertGlobalBitcast>(
+            typeConverter, context);
         if (applyFullConversion(funcOp, target, std::move(patterns)).failed())
             signalPassFailure();
     }

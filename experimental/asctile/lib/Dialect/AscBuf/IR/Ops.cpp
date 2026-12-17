@@ -10,6 +10,8 @@
 
 #include "asctile/Dialect/AscBuf/IR/AscBuf.h"
 
+#include "ascir/Dialect/Asc/IR/Asc.h"
+
 #include "mlir/IR/OpImplementation.h"
 #include "mlir/IR/TypeUtilities.h"
 
@@ -70,6 +72,19 @@ std::pair<unsigned, unsigned> getNumBuffers(ElementwiseKind kind)
     }
 }
 
+MutableOperandRange filterLocalBuf(OpOperand& val)
+{
+    Type valType = val.get().getType();
+    if (llvm::isa<asctile::LocalTensorType>(valType))
+        return val;
+    if (auto memrefType = llvm::dyn_cast<MemRefType>(valType)) {
+        if (auto memSpace = dyn_cast_if_present<IntegerAttr>(memrefType.getMemorySpace()))
+            if (memSpace.getValue().getSExtValue() != static_cast<int64_t>(ascendc::AddressSpace::gm))
+                return val;
+    }
+    return MutableOperandRange(val.getOwner(), 0, 0);
+}
+
 } // namespace
 
 //===----------------------------------------------------------------------===//
@@ -85,6 +100,14 @@ LogicalResult ElementwiseOp::verify()
         return emitOpError() << "must have " << numOutputs << "outputs, got " << actOutputs;
     return success();
 }
+
+//===----------------------------------------------------------------------===//
+// CopyOp
+//===----------------------------------------------------------------------===//
+
+MutableOperandRange CopyOp::getInputsMutable() { return filterLocalBuf(getSrcMutable()); }
+MutableOperandRange CopyOp::getOutputsMutable() { return filterLocalBuf(getDstMutable()); }
+MutableOperandRange CopyOp::getDpsInitsMutable() { return getOutputsMutable(); }
 
 //===----------------------------------------------------------------------===//
 // AscBufDialect
