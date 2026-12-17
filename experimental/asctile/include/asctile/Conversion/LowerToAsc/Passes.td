@@ -110,7 +110,6 @@ def LowerAscTileDataTransfer : Pass<"asclower-asctile-data-transfer", "func::Fun
   ];
   let description = [{
     Converts AscTile memory transfer operations to Ascend C equivalents:
-    - **LoadOp (UB destination)**: Creates `DataCopyPadExtL0Op` from GM to UB with optional padding
     - **LoadOp (L1 destination)**: Creates `DataCopyL2Op` with Nd2Nz params for cube matrix format
       - Supports `transposeAL1` attribute for transposed matrix A loads (uses Dn2Nz params when srcDValue > 65535)
       - Supports `transposeBL1` attribute for transposed matrix B loads

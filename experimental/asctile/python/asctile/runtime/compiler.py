@@ -205,6 +205,7 @@ class Compiler(CompilerBase):
         asctile.passes.ascbuf.add_tile_to_buf(pm)
         asctile.passes.ascbuf.add_bufferize(pm)
         asctile.passes.ascbuf.add_lower_ascbuf(pm)
+        asctile.passes.ascbuf.add_lower_ascbuf_copy(pm)
         asctile.passes.common.add_canonicalizer(pm)
         asctile.passes.asclower.add_realize_conversion_cast(pm)
         asctile.passes.asclower.add_lower_arith(pm)

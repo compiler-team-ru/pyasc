@@ -44,3 +44,63 @@ func.func @splat_constant() -> tensor<3xf32, #asctile.local<UB>> {
   %0 = arith.constant dense<8.0> : tensor<3xf32, #asctile.local<UB>>
   return %0 : tensor<3xf32, #asctile.local<UB>>
 }
+
+// CHECK-LABEL: func.func @load_gm2ub_static(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i32) -> tensor<16x16xf32, #asctile.local<UB>> {
+// CHECK:         %0 = asctile.tensor %arg0() : memref<*xf32, 22>, tensor<32x32xf32, #asctile.global>
+// CHECK-NEXT:    %cst = arith.constant 0.000000e+00 : f32
+// CHECK-NEXT:    %c0_i32 = arith.constant 0 : i32
+// CHECK-NEXT:    %1 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16x16xf32, #asctile.local<UB>>
+// CHECK-NEXT:    %2 = ascbuf.copy %0[%arg1, %arg2], %1[%c0_i32, %c0_i32], %cst : tensor<32x32xf32, #asctile.global>, tensor<16x16xf32, #asctile.local<UB>>, tensor<16x16xf32, #asctile.local<UB>>
+// CHECK-NEXT:    return %2 : tensor<16x16xf32, #asctile.local<UB>>
+// CHECK-NEXT:  }
+func.func @load_gm2ub_static(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i32) -> tensor<16x16xf32, #asctile.local<UB>> {
+  %0 = asctile.tensor %arg0() : memref<*xf32, 22>, tensor<32x32xf32, #asctile.global>
+  %cst = arith.constant 0.000000e+00 : f32
+  %1 = asctile.load %0 [%arg1, %arg2], %cst : tensor<32x32xf32, #asctile.global>, tensor<16x16xf32, #asctile.local<UB>>
+  return %1: tensor<16x16xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @load_gm2ub_4d_static(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i32, %arg3: i32, %arg4: i32) -> tensor<2x2x3x8xf32, #asctile.local<UB>> {
+// CHECK-NEXT:    %0 = asctile.tensor %arg0() : memref<*xf32, 22>, tensor<3x4x5x16xf32, #asctile.global>
+// CHECK-NEXT:    %cst = arith.constant 0.000000e+00 : f32
+// CHECK-NEXT:    %c0_i32 = arith.constant 0 : i32
+// CHECK-NEXT:    %1 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<2x2x3x8xf32, #asctile.local<UB>>
+// CHECK-NEXT:    %2 = ascbuf.copy %0[%arg1, %arg2, %arg3, %arg4], %1[%c0_i32, %c0_i32, %c0_i32, %c0_i32], %cst : tensor<3x4x5x16xf32, #asctile.global>, tensor<2x2x3x8xf32, #asctile.local<UB>>, tensor<2x2x3x8xf32, #asctile.local<UB>>
+// CHECK-NEXT:    return %2 : tensor<2x2x3x8xf32, #asctile.local<UB>>
+// CHECK-NEXT:  }
+func.func @load_gm2ub_4d_static(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i32, %arg3: i32, %arg4: i32) -> tensor<2x2x3x8xf32, #asctile.local<UB>> {
+  %0 = asctile.tensor %arg0() : memref<*xf32, 22>, tensor<3x4x5x16xf32, #asctile.global>
+  %cst = arith.constant 0.000000e+00 : f32
+  %1 = asctile.load %0 [%arg1, %arg2, %arg3, %arg4], %cst : tensor<3x4x5x16xf32, #asctile.global>, tensor<2x2x3x8xf32, #asctile.local<UB>>
+  return %1: tensor<2x2x3x8xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @load_gm2ub_dynamic(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i32, %arg3: i32, %arg4: i32) -> tensor<16x16xf32, #asctile.local<UB>> {
+// CHECK-NEXT:    %0 = asctile.tensor %arg0(%arg1, %arg2) : memref<*xf32, 22>, tensor<?x?xf32, #asctile.global>
+// CHECK-NEXT:    %cst = arith.constant 0.000000e+00 : f32
+// CHECK-NEXT:    %c0_i32 = arith.constant 0 : i32
+// CHECK-NEXT:    %1 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16x16xf32, #asctile.local<UB>>
+// CHECK-NEXT:    %2 = ascbuf.copy %0[%arg3, %arg4], %1[%c0_i32, %c0_i32], %cst : tensor<?x?xf32, #asctile.global>, tensor<16x16xf32, #asctile.local<UB>>, tensor<16x16xf32, #asctile.local<UB>>
+// CHECK-NEXT:    return %2 : tensor<16x16xf32, #asctile.local<UB>>
+// CHECK-NEXT:  }
+func.func @load_gm2ub_dynamic(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i32, %arg3: i32, %arg4: i32) -> tensor<16x16xf32, #asctile.local<UB>> {
+  %0 = asctile.tensor %arg0(%arg1, %arg2) : memref<*xf32, 22>, tensor<?x?xf32, #asctile.global>
+  %cst = arith.constant 0.000000e+00 : f32
+  %1 = asctile.load %0 [%arg3, %arg4], %cst : tensor<?x?xf32, #asctile.global>, tensor<16x16xf32, #asctile.local<UB>>
+  return %1: tensor<16x16xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @load_gm2ub_real_shape(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i32, %arg3: i32, %arg4: i32, %arg5: i32, %arg6: i32) -> tensor<16x16xf32, #asctile.local<UB>> {
+// CHECK-NEXT:    %0 = asctile.tensor %arg0(%arg1, %arg2) : memref<*xf32, 22>, tensor<?x?xf32, #asctile.global>
+// CHECK-NEXT:    %cst = arith.constant 0.000000e+00 : f32
+// CHECK-NEXT:    %c0_i32 = arith.constant 0 : i32
+// CHECK-NEXT:    %1 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16x16xf32, #asctile.local<UB>>
+// CHECK-NEXT:    %2 = ascbuf.copy %0[%arg3, %arg4], %1[%c0_i32, %c0_i32], %cst, (%arg5, %arg6) : tensor<?x?xf32, #asctile.global>, tensor<16x16xf32, #asctile.local<UB>>, tensor<16x16xf32, #asctile.local<UB>>
+// CHECK-NEXT:    return %2 : tensor<16x16xf32, #asctile.local<UB>>
+// CHECK-NEXT:  }
+func.func @load_gm2ub_real_shape(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i32, %arg3: i32, %arg4: i32, %arg5: i32, %arg6: i32) -> tensor<16x16xf32, #asctile.local<UB>> {
+  %0 = asctile.tensor %arg0(%arg1, %arg2) : memref<*xf32, 22>, tensor<?x?xf32, #asctile.global>
+  %cst = arith.constant 0.000000e+00 : f32
+  %1 = asctile.load %0 [%arg3, %arg4], %cst, (%arg5, %arg6) : tensor<?x?xf32, #asctile.global>, tensor<16x16xf32, #asctile.local<UB>>
+  return %1: tensor<16x16xf32, #asctile.local<UB>>
+}

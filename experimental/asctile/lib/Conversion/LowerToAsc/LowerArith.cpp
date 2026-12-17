@@ -78,14 +78,17 @@ struct ConvertBitcast : public ConvertOp<arith::BitcastOp> {
 
     LogicalResult matchAndRewrite(arith::BitcastOp op, ConvertRewriter& rewriter) const override
     {
-        if (isa<asctile::LocalTensorType>(op.getType())) {
-            rewriter.replaceOpWithNewOp<ascendc::LocalTensorReinterpretCastOp>(
-                op, typeConverter->convertType(op.getType()), rewriter.getRemappedValue(op.getIn()));
-        } else if (isa<asctile::GlobalTensorType>(op.getType())) {
-            rewriter.replaceOpWithNewOp<ascendc::GlobalTensorReinterpretCastOp>(
-                op, typeConverter->convertType(op.getType()), rewriter.getRemappedValue(op.getIn()));
+        Type resultType = typeConverter->convertType(op.getType());
+        Value input = rewriter.getRemappedValue(op.getIn());
+        if (isa<ascendc::LocalTensorType>(resultType)) {
+            rewriter.replaceOpWithNewOp<ascendc::LocalTensorReinterpretCastOp>(op, resultType, input);
+            return success();
         }
-        return success();
+        if (isa<ascendc::GlobalTensorType>(resultType)) {
+            rewriter.replaceOpWithNewOp<ascendc::GlobalTensorReinterpretCastOp>(op, resultType, input);
+            return success();
+        }
+        return failure();
     }
 };
 

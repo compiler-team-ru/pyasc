@@ -19,11 +19,11 @@ def BufferOpInterface : OpInterface<"BufferOp", [DestinationStyleOpInterface]> {
   let description = "Buffer-holding operation + Destination-passing style operation (DPS)";
   let methods = [
     InterfaceMethod<"Get input tensors or memrefs", "::mlir::MutableOperandRange", "getInputsMutable", /*args*/ (ins),
-                    /*methodBody*/ "", /*defaultImplementation*/ "return MutableOperandRange{$_op};">,
+                    /*methodBody*/ "", /*defaultImplementation*/ "return MutableOperandRange{$_op, 0, 0};">,
     InterfaceMethod<"Get output tensors or memrefs", "::mlir::MutableOperandRange", "getOutputsMutable", /*args*/ (ins),
-                    /*methodBody*/ "", /*defaultImplementation*/ "return MutableOperandRange{$_op};">,
+                    /*methodBody*/ "", /*defaultImplementation*/ "return MutableOperandRange{$_op, 0, 0};">,
     InterfaceMethod<"Get interim tensors or memrefs", "::mlir::MutableOperandRange", "getTempsMutable", /*args*/ (ins),
-                    /*methodBody*/ "", /*defaultImplementation*/ "return MutableOperandRange{$_op};">,
+                    /*methodBody*/ "", /*defaultImplementation*/ "return MutableOperandRange{$_op, 0, 0};">,
   ];
   let extraClassDeclaration = [{
     ::mlir::OperandRange getInputs() { return getInputsMutable(); }

@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include "asctile/Dialect/AscTile/Utils/Utils.h"
 #include "asctile/Dialect/AscVF2/IR/AscVF2.h"
 #include "asctile/Dialect/AscVF2/Transforms/Passes.h"
 #include "asctile/Dialect/AscVF2/Utils/Utils.h"
@@ -116,21 +117,6 @@ int64_t getIndexDivisibility(Value index)
     return kUnknownDivisibility;
 }
 
-bool isUBMemorySpace(Attribute memorySpace)
-{
-    auto integerSpace = dyn_cast_or_null<IntegerAttr>(memorySpace);
-    return integerSpace && integerSpace.getInt() == static_cast<int64_t>(asctile::TensorLocation::UB);
-}
-
-bool isUBBuffer(Value buffer)
-{
-    if (auto memrefType = dyn_cast<MemRefType>(buffer.getType()))
-        return isUBMemorySpace(memrefType.getMemorySpace());
-    if (auto tensorType = dyn_cast<asctile::LocalTensorType>(buffer.getType()))
-        return tensorType.getLoc() == asctile::TensorLocation::UB;
-    return false;
-}
-
 // Returns the guaranteed alignment in bytes of the aligned base pointer of the buffer value. The AscendC UB
 // allocator places buffers at 32-byte block boundaries, allocations and globals carry their explicit alignment
 // attribute or the ABI alignment of the element type, and casts do not change the aligned base pointer.
@@ -141,7 +127,7 @@ int64_t getBasePointerAlignment(Value buffer, const DataLayout& dataLayout)
         int64_t alignment =
             llvm::TypeSwitch<Operation*, int64_t>(definingOperation)
                 .Case<memref::AllocOp, memref::AllocaOp>([&](auto allocation) {
-                    if (isUBBuffer(allocation.getMemref()))
+                    if (asctile::isInLocation(allocation.getMemref(), asctile::TensorLocation::UB))
                         return static_cast<int64_t>(ascendc::ubBlockSize);
                     if (auto attribute = allocation.getAlignment())
                         return static_cast<int64_t>(*attribute);
@@ -167,7 +153,8 @@ int64_t getBasePointerAlignment(Value buffer, const DataLayout& dataLayout)
         if (alignment != kUnknownDivisibility)
             return alignment;
     }
-    return isUBBuffer(buffer) ? static_cast<int64_t>(ascendc::ubBlockSize) : kUnknownDivisibility;
+    return asctile::isInLocation(buffer, asctile::TensorLocation::UB) ? static_cast<int64_t>(ascendc::ubBlockSize) :
+                                                                        kUnknownDivisibility;
 }
 
 // Returns the divisibility of the byte offset that the transfer indices add to the aligned base pointer.

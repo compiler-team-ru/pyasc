@@ -19,6 +19,7 @@ namespace ascbuf {
 #define GEN_PASS_DECL
 #include "asctile/Conversion/AscBufToAscendC/Passes.h.inc"
 
+std::unique_ptr<Pass> createLowerAscBufCopyPass();
 std::unique_ptr<Pass> createLowerAscBufPass();
 
 } // namespace ascbuf

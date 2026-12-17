@@ -26,4 +26,16 @@ def LowerAscBuf : Pass<"ascbuf-lower", "func::FuncOp"> {
   }];
 }
 
+def LowerAscBufCopy : Pass<"ascbuf-copy-lower", "func::FuncOp"> {
+  let summary = "Lower AscBuf copy operations to AscendC memory operations";
+  let constructor = "mlir::ascbuf::createLowerAscBufCopyPass()";
+  let dependentDialects = ["arith::ArithDialect", "ascendc::AscendCDialect", "scf::SCFDialect"];
+  let description = [{
+    Converts AscBuf copy operation to Ascend C data transfer operations:
+    - **LoadOp (UB destination)**: Creates `DataCopyPadExtL0Op` from GM to UB with optional padding
+
+    Handles both static and dynamic tensor shapes, computing linear offsets from multi-dimensional indices.
+  }];
+}
+
 #endif // ASCBUFTOASCENDC_PASSES_TD

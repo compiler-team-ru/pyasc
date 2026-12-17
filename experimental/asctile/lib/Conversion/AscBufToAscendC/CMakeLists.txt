@@ -8,6 +8,7 @@
 
 add_mlir_conversion_library(AscBufToAscendC
   LowerAscBuf.cpp
+  LowerAscBufCopy.cpp
 
 ADDITIONAL_HEADER_DIRS
   ${ASCIR_INCLUDE_DIR}/asctile/Conversion/AscBufToAscendC

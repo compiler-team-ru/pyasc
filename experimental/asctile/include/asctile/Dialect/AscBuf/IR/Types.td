@@ -29,4 +29,12 @@ def GlobalBuffer : AnyTypeOf<[GlobalTensor, AnyNon0RankedMemRef]>;
 
 def LocalBuffer : AnyTypeOf<[LocalTensor, AnyNon0RankedMemRef]>;
 
+def AscBuf_Float : AnyTypeOf<[F16, BF16, F32, F64, F8E5M2, F8E4M3FN]>;
+def AscBuf_Int : AnyTypeOf<[I8, I16, I32, I64]>;
+def AscBuf_Numeric : AnyTypeOf<[AscBuf_Float, AscBuf_Int]>;
+
+class OptionalShapedMatchElemType<string shapedType, string type> : OptionalTypesMatchWith<
+  "type of '" # type # "' matches element type of '" # shapedType # "'", shapedType, type,
+  "::llvm::cast<ShapedType>($_self).getElementType()">;
+
 #endif // ASCBUF_TYPES_TD

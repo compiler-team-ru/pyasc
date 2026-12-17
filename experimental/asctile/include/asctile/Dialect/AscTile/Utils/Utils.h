@@ -49,6 +49,14 @@ std::optional<OpT> searchDefiningOp(Value value)
     return std::nullopt;
 }
 
+bool isInLocation(Value buffer, int64_t loc);
+
+template <typename EnumT>
+bool isInLocation(Value buffer, EnumT loc)
+{
+    return isInLocation(buffer, static_cast<int64_t>(loc));
+}
+
 } // namespace asctile
 } // namespace mlir
 

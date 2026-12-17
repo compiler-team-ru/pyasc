@@ -26,18 +26,21 @@ class AscBuf_Op<string mnemonic, list<Trait> traits = []> : Op<AscBuf_Dialect, m
 
 class BufferOp<string mnemonic, list<Trait> traits = []> : AscBuf_Op<mnemonic, traits # [BufferOpInterface]>;
 
-def CopyOp : BufferOp<"copy", [AttrSizedOperandSegments]> {
+def CopyOp : BufferOp<"copy", [AttrSizedOperandSegments, AllElementTypesMatch<["src", "dst"]>,
+                      OptionalShapedMatchElemType<"dst", "padValue">]> {
   let summary = "Copy data from a source buffer to a destination buffer at provided offsets";
   let arguments = (ins AnyTypeOf<[GlobalBuffer, LocalBuffer]>:$src, Variadic<I32>:$srcOffsets,
-                   AnyTypeOf<[GlobalBuffer, LocalBuffer]>:$dst, Variadic<I32>:$dstOffsets);
+                   AnyTypeOf<[GlobalBuffer, LocalBuffer]>:$dst, Variadic<I32>:$dstOffsets,
+                   Optional<AscBuf_Numeric>:$padValue, Variadic<I32>:$realShape);
   let results = (outs Optional<AnyTypeOf<[GlobalTensor, LocalTensor]>>:$result);
   let assemblyFormat = [{
-    $src `[` $srcOffsets `]` `,` $dst `[` $dstOffsets `]` attr-dict `:` type($src) `,` type($dst) (`,` type($result)^)?
+    $src `[` $srcOffsets `]` `,` $dst `[` $dstOffsets `]` (`,` $padValue^)? (`,` `(` $realShape^ `)`)? attr-dict `:`
+    type($src) `,` type($dst) (`,` type($result)^)?
   }];
   let extraClassDeclaration = [{
-    MutableOperandRange getInputsMutable() { return getSrcMutable(); }
-    MutableOperandRange getOutputsMutable() { return getDstMutable(); }
-    MutableOperandRange getDpsInitsMutable() { return getDstMutable(); }
+    MutableOperandRange getInputsMutable();
+    MutableOperandRange getOutputsMutable();
+    MutableOperandRange getDpsInitsMutable();
   }];
 }
 

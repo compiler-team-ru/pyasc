@@ -75,3 +75,14 @@ func.func @lower_select(%arg0: tensor<32xi1, #asctile.local<UB>>, %arg1: tensor<
   %0 = arith.select %arg0, %arg1, %arg2 : tensor<32xi1, #asctile.local<UB>>, tensor<32xf32, #asctile.local<UB>>
   return %0 : tensor<32xf32, #asctile.local<UB>>
 }
+
+// CHECK-LABEL: func.func @bitcast_global_memref(%arg0: memref<4xf8E5M2, 22>) -> memref<4xi8, 22> {
+// CHECK:       %0 = builtin.unrealized_conversion_cast %arg0 : memref<4xf8E5M2, 22> to !ascendc.global_tensor<4xf8E5M2>
+// CHECK-NEXT:  %1 = ascendc.global_tensor.reinterpret_cast %0 : !ascendc.global_tensor<4xf8E5M2> to !ascendc.global_tensor<4xi8>
+// CHECK-NEXT:  %2 = builtin.unrealized_conversion_cast %1 : !ascendc.global_tensor<4xi8> to memref<4xi8, 22>
+// CHECK-NEXT:  return %2 : memref<4xi8, 22>
+// CHECK-NEXT:}
+func.func @bitcast_global_memref(%arg0: memref<4xf8E5M2, 22>) -> memref<4xi8, 22> {
+  %0 = arith.bitcast %arg0 : memref<4xf8E5M2, 22> to memref<4xi8, 22>
+  return %0 : memref<4xi8, 22>
+}
