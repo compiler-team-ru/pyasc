@@ -40,6 +40,28 @@ LogicalResult mlir::ascendc::printOperation(CodeEmitter& emitter, ascendc::DataC
     return success();
 }
 
+LogicalResult mlir::ascendc::printOperation(CodeEmitter& emitter, ascendc::StoreMaskAlignOp op)
+{
+    auto& os = emitter.ostream();
+    auto dstTensor = op.getDst();
+    os << ascNamespace << "::" << op.getAPIName() << "<";
+    FAIL_OR(emitter.emitType(op.getLoc(), dstTensor.getType().getElementType()));
+    os << ", " << ascNamespace << "::Reg::MaskDist::" << ascendc::stringifyEnum(op.getDist()) << ">" << "("
+       << emitter.getOrCreateName(dstTensor) << ", " << emitter.getOrCreateName(op.getSrcReg()) << ")";
+    return success();
+}
+
+LogicalResult mlir::ascendc::printOperation(CodeEmitter& emitter, ascendc::LoadMaskAlignOp op)
+{
+    auto& os = emitter.ostream();
+    auto srcTensor = op.getSrc();
+    os << ascNamespace << "::" << op.getAPIName() << "<";
+    FAIL_OR(emitter.emitType(op.getLoc(), srcTensor.getType().getElementType()));
+    os << ", " << ascNamespace << "::Reg::MaskDist::" << ascendc::stringifyEnum(op.getDist()) << ">" << "("
+       << emitter.getOrCreateName(op.getDstReg()) << ", " << emitter.getOrCreateName(srcTensor) << ")";
+    return success();
+}
+
 LogicalResult mlir::ascendc::printOperation(CodeEmitter& emitter, ascendc::UpdateMaskOp op)
 {
     auto& os = emitter.ostream();

@@ -408,6 +408,17 @@ def AscendC_StoreDist : I32EnumAttr<"StoreDist", "", [
   let underlyingType = "uint8_t";
 }
 
+def AscendC_MaskDist : I32EnumAttr<"MaskDist", "", [
+    I32EnumAttrCase<"DIST_NORM", 0>,
+    I32EnumAttrCase<"DIST_US", 1>,
+    I32EnumAttrCase<"DIST_DS", 2>,
+    I32EnumAttrCase<"DIST_PACK", 3>,
+]>{
+  let cppNamespace = "::mlir::ascendc";
+  let description = "Represents AscendC::Reg::MaskDist";
+  let underlyingType = "uint8_t";
+}
+
 def AscendC_MatmulPolicyAttr : I32EnumAttr<"MatmulPolicy", "", [
   I32EnumAttrCase<"MatmulPolicy", 0>,
   I32EnumAttrCase<"TrianUpperMatmulPolicy", 1>,

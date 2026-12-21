@@ -76,6 +76,10 @@ LogicalResult printOperation(CodeEmitter& emitter, ascendc::DataCopyLoadOp op);
 
 LogicalResult printOperation(CodeEmitter& emitter, ascendc::DataCopyStoreOp op);
 
+LogicalResult printOperation(CodeEmitter& emitter, ascendc::StoreMaskAlignOp op);
+
+LogicalResult printOperation(CodeEmitter& emitter, ascendc::LoadMaskAlignOp op);
+
 LogicalResult printOperation(CodeEmitter& emitter, ascendc::UpdateMaskOp op);
 
 LogicalResult printOperation(CodeEmitter& emitter, ascendc::MaskGenWithRegTensorOp op);

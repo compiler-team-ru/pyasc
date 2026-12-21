@@ -134,6 +134,18 @@ def DataCopyStoreOp : RegOp<"data_copy_vst_reg", "StoreAlign"> {
                        AscendC_MaskReg:$maskReg, AscendC_StoreDist:$dist);
 }
 
+def StoreMaskAlignOp : RegOp<"data_copy_vst_mask", "StoreAlign"> {
+  let description = "Perform copying between tensors (RegTensor to UB)";
+  let arguments = (ins AnyRankedOrUnrankedMemRef:$dst, AscendC_MaskReg:$srcReg,
+                       AscendC_MaskDist:$dist);
+}
+
+def LoadMaskAlignOp : RegOp<"data_copy_vld_mask", "LoadAlign"> {
+  let description = "Perform copying between tensors (UB to RegTensor)";
+  let arguments = (ins AscendC_MaskReg:$dstReg,
+                       AnyRankedOrUnrankedMemRef:$src, AscendC_MaskDist:$dist);
+}
+
 def LoadUnAlignOp : RegOp<"vld_unalign_reg", "LoadUnAlign", [AscFunc]> {
   let arguments = (ins AscendC_RegTensor:$dstReg, AscendC_UnalignReg: $ureg,
                        AnyRankedOrUnrankedMemRef:$src);

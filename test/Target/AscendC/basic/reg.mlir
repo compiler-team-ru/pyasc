@@ -48,6 +48,24 @@ func.func @emit_data_copy_vst_reg(%dst: memref<?xf32>, %srcReg: !ascendc.reg_ten
   return
 }
 
+// CHECK-LABEL:void emit_data_copy_vld_mask(AscendC::Reg::MaskReg v1, int8_t* v2) {
+// CHECK-NEXT:  AscendC::Reg::LoadAlign<int8_t, AscendC::Reg::MaskDist::DIST_NORM>(v1, v2);
+// CHECK-NEXT:  return;
+// CHECK-NEXT:}
+func.func @emit_data_copy_vld_mask(%dstReg: !ascendc.mask_reg<i8>, %src: memref<?xi8>) {
+  ascendc.data_copy_vld_mask %dstReg, %src {dist = 0 : i32} : !ascendc.mask_reg<i8>, memref<?xi8>
+  return
+}
+
+// CHECK-LABEL:void emit_data_copy_vst_mask(int8_t* v1, AscendC::Reg::MaskReg v2) {
+// CHECK-NEXT:  AscendC::Reg::StoreAlign<int8_t, AscendC::Reg::MaskDist::DIST_NORM>(v1, v2);
+// CHECK-NEXT:  return;
+// CHECK-NEXT:}
+func.func @emit_data_copy_vst_mask(%dst: memref<?xi8>, %srcReg: !ascendc.mask_reg<i8>) {
+  ascendc.data_copy_vst_mask %dst, %srcReg {dist = 0 : i32} : memref<?xi8>, !ascendc.mask_reg<i8>
+  return
+}
+
 // CHECK-LABEL:void emit_vld_unalign_reg(AscendC::Reg::RegTensor<float> v1, AscendC::Reg::UnalignReg v2, float* v3) {
 // CHECK-NEXT:  AscendC::Reg::LoadUnAlign(v1, v2, v3);
 // CHECK-NEXT:  return;
