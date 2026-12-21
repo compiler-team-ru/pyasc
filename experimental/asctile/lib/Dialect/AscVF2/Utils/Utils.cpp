@@ -337,7 +337,8 @@ std::optional<ReductionInfo> getSupportedReductionInfo(Operation* operation)
     if (auto reduceOp = dyn_cast<asctile::ReduceAs1dOp>(operation)) {
         auto inputType = dyn_cast<asctile::LocalTensorType>(reduceOp.getOperand().getType());
         auto resultType = dyn_cast<asctile::LocalTensorType>(reduceOp.getResult().getType());
-        assert(inputType && resultType && resultType.getNumElements() == 1);
+        if (!inputType || !resultType || resultType.getNumElements() != 1)
+            return std::nullopt;
         return getSupportedReductionInfo(
             reduceOp.getKind(), reduceOp.getOperand(), inputType, resultType, ReductionMode::AllElements);
     }
