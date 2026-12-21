@@ -379,3 +379,102 @@ func.func @lower_cast_chain_shared_mask(%arg0: memref<64xf32, 26>, %arg1: memref
   vector.transfer_write %wide, %arg1[%c0] {in_bounds = [true]} : vector<64xi32>, memref<64xi32, 26>
   return
 }
+
+// CHECK-LABEL: func.func @lower_mask_store_aligned(%arg0: memref<256xi8, 26>, %arg1: memref<256xi8, 26>, %arg2: memref<256xi1, 26>) attributes {ascvf2.vector_func} {
+// CHECK-NEXT: %[[STEP:.*]] = arith.constant 4 : index
+// CHECK-NEXT: %[[BUFFER:.*]] = builtin.unrealized_conversion_cast %arg2 : memref<256xi1, 26> to memref<256xui8, 26>
+// CHECK-NEXT: %[[LHS:.*]] = ascendc.reg_tensor : <i8>
+// CHECK-NEXT: ascendc.data_copy_vld_reg %[[LHS]], %arg0 {dist = 0 : i32} : !ascendc.reg_tensor<i8>, memref<256xi8, 26>
+// CHECK-NEXT: %[[RHS:.*]] = ascendc.reg_tensor : <i8>
+// CHECK-NEXT: ascendc.data_copy_vld_reg %[[RHS]], %arg1 {dist = 0 : i32} : !ascendc.reg_tensor<i8>, memref<256xi8, 26>
+// CHECK-NEXT: %[[ALL:.*]] = ascvf2.simple_mask_reg static 256 : !ascendc.mask_reg<i8>
+// CHECK-NEXT: %[[CMP:.*]] = ascendc.mask_reg : !ascendc.mask_reg<ui8>
+// CHECK-NEXT: ascendc.compare_reg %[[CMP]], %[[LHS]], %[[RHS]], %[[ALL]] {cmpMode = 5 : i64} : !ascendc.mask_reg<ui8>, !ascendc.reg_tensor<i8>, !ascendc.reg_tensor<i8>, !ascendc.mask_reg<i8>
+// CHECK-NEXT: %[[ADDR:.*]] = emitasc.ptr_offset %[[BUFFER]][%[[STEP]]] : memref<256xui8, 26>, memref<256xui8, 26>
+// CHECK-NEXT: ascendc.data_copy_vst_mask %[[ADDR]], %[[CMP]] {dist = 0 : i32} : memref<256xui8, 26>, !ascendc.mask_reg<ui8>
+// CHECK-NEXT: return
+// CHECK-NEXT: }
+func.func @lower_mask_store_aligned(%lhsMem: memref<256xi8, 26>, %rhsMem: memref<256xi8, 26>, %maskMem: memref<256xi1, 26>) attributes {ascvf2.vector_func} {
+  %c0 = arith.constant 0 : index
+  %offset = arith.constant 32 : index
+  %pad = arith.constant 0 : i8
+  %lhs = vector.transfer_read %lhsMem[%c0], %pad {in_bounds = [true]} : memref<256xi8, 26>, vector<256xi8>
+  %rhs = vector.transfer_read %rhsMem[%c0], %pad {in_bounds = [true]} : memref<256xi8, 26>, vector<256xi8>
+  %cmp = arith.cmpi ne, %lhs, %rhs : vector<256xi8>
+  vector.transfer_write %cmp, %maskMem[%offset] {in_bounds = [true]} : vector<256xi1>, memref<256xi1, 26>
+  return
+}
+
+// CHECK-LABEL: func.func @lower_mask_store_unaligned(%arg0: memref<64xf32, 26>, %arg1: memref<64xf32, 26>, %arg2: memref<64xi1, 26>) attributes {ascvf2.vector_func} {
+// CHECK-NEXT: %[[STEP:.*]] = arith.constant 8 : index
+// CHECK-NEXT: %[[ZERO:.*]] = arith.constant 0 : index
+// CHECK-NEXT: %[[BUFFER:.*]] = builtin.unrealized_conversion_cast %arg2 : memref<64xi1, 26> to memref<64xui8, 26>
+// CHECK-NEXT: %[[LHS:.*]] = ascendc.reg_tensor : <f32>
+// CHECK-NEXT: ascendc.data_copy_vld_reg %[[LHS]], %arg0 {dist = 0 : i32} : !ascendc.reg_tensor<f32>, memref<64xf32, 26>
+// CHECK-NEXT: %[[RHS:.*]] = ascendc.reg_tensor : <f32>
+// CHECK-NEXT: ascendc.data_copy_vld_reg %[[RHS]], %arg1 {dist = 0 : i32} : !ascendc.reg_tensor<f32>, memref<64xf32, 26>
+// CHECK-NEXT: %[[ALL:.*]] = ascvf2.simple_mask_reg static 64 : !ascendc.mask_reg<f32>
+// CHECK-NEXT: %[[CMP:.*]] = ascendc.mask_reg : !ascendc.mask_reg<ui32>
+// CHECK-NEXT: ascendc.compare_reg %[[CMP]], %[[LHS]], %[[RHS]], %[[ALL]] {cmpMode = 2 : i64} : !ascendc.mask_reg<ui32>, !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg<f32>
+// CHECK-NEXT: %[[VIEW:.*]] = emitasc.reinterpret_cast %[[BUFFER]] : memref<64xui8, 26> to memref<64xui32, 26>
+// CHECK-NEXT: %[[UREG:.*]] = ascendc.unalign_reg : !ascendc.unalign_reg
+// CHECK-NEXT: ascendc.vst_unalign_reg %[[VIEW]], %[[CMP]], %[[UREG]] : memref<64xui32, 26>, !ascendc.mask_reg<ui32>, !ascendc.unalign_reg
+// CHECK-NEXT: %[[TAIL:.*]] = emitasc.ptr_offset %[[BUFFER]][%[[STEP]]] : memref<64xui8, 26>, memref<64xui8, 26>
+// CHECK-NEXT: ascendc.vst_unalign_post_reg %[[TAIL]], %[[UREG]], %[[ZERO]] : memref<64xui8, 26>, !ascendc.unalign_reg, index
+// CHECK-NEXT: return
+// CHECK-NEXT: }
+func.func @lower_mask_store_unaligned(%lhsMem: memref<64xf32, 26>, %rhsMem: memref<64xf32, 26>, %maskMem: memref<64xi1, 26>) attributes {ascvf2.vector_func} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %lhs = vector.transfer_read %lhsMem[%c0], %pad {in_bounds = [true]} : memref<64xf32, 26>, vector<64xf32>
+  %rhs = vector.transfer_read %rhsMem[%c0], %pad {in_bounds = [true]} : memref<64xf32, 26>, vector<64xf32>
+  %cmp = arith.cmpf oeq, %lhs, %rhs : vector<64xf32>
+  vector.transfer_write %cmp, %maskMem[%c0] {in_bounds = [true]} : vector<64xi1>, memref<64xi1, 26>
+  return
+}
+
+// CHECK-LABEL: func.func @lower_mask_store_alloca(%arg0: memref<64xf32, 26>, %arg1: memref<64xf32, 26>) attributes {ascvf2.vector_func} {
+// CHECK-NEXT: %[[STEP:.*]] = arith.constant 8 : index
+// CHECK-NEXT: %[[ZERO:.*]] = arith.constant 0 : index
+// CHECK-NEXT: %[[TENSOR:.*]] = ascendc.local_tensor_auto veccalc() : <64xui8>
+// CHECK-NEXT: %[[BUFFER:.*]] = ascendc.local_tensor.get_phy_addr_v2 %[[TENSOR]] : !ascendc.local_tensor<64xui8>, memref<64xui8, 26>
+// CHECK-NEXT: %[[LHS:.*]] = ascendc.reg_tensor : <f32>
+// CHECK-NEXT: ascendc.data_copy_vld_reg %[[LHS]], %arg0 {dist = 0 : i32} : !ascendc.reg_tensor<f32>, memref<64xf32, 26>
+// CHECK-NEXT: %[[RHS:.*]] = ascendc.reg_tensor : <f32>
+// CHECK-NEXT: ascendc.data_copy_vld_reg %[[RHS]], %arg1 {dist = 0 : i32} : !ascendc.reg_tensor<f32>, memref<64xf32, 26>
+// CHECK-NEXT: %[[ALL:.*]] = ascvf2.simple_mask_reg static 64 : !ascendc.mask_reg<f32>
+// CHECK-NEXT: %[[CMP:.*]] = ascendc.mask_reg : !ascendc.mask_reg<ui32>
+// CHECK-NEXT: ascendc.compare_reg %[[CMP]], %[[LHS]], %[[RHS]], %[[ALL]] {cmpMode = 2 : i64} : !ascendc.mask_reg<ui32>, !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg<f32>
+// CHECK-NEXT: %[[VIEW:.*]] = emitasc.reinterpret_cast %[[BUFFER]] : memref<64xui8, 26> to memref<64xui32, 26>
+// CHECK-NEXT: %[[UREG:.*]] = ascendc.unalign_reg : !ascendc.unalign_reg
+// CHECK-NEXT: ascendc.vst_unalign_reg %[[VIEW]], %[[CMP]], %[[UREG]] : memref<64xui32, 26>, !ascendc.mask_reg<ui32>, !ascendc.unalign_reg
+// CHECK-NEXT: %[[TAIL:.*]] = emitasc.ptr_offset %[[BUFFER]][%[[STEP]]] : memref<64xui8, 26>, memref<64xui8, 26>
+// CHECK-NEXT: ascendc.vst_unalign_post_reg %[[TAIL]], %[[UREG]], %[[ZERO]] : memref<64xui8, 26>, !ascendc.unalign_reg, index
+// CHECK-NEXT: return
+// CHECK-NEXT: }
+func.func @lower_mask_store_alloca(%lhsMem: memref<64xf32, 26>, %rhsMem: memref<64xf32, 26>) attributes {ascvf2.vector_func} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %buffer = memref.alloca() : memref<64xi1, 26>
+  %lhs = vector.transfer_read %lhsMem[%c0], %pad {in_bounds = [true]} : memref<64xf32, 26>, vector<64xf32>
+  %rhs = vector.transfer_read %rhsMem[%c0], %pad {in_bounds = [true]} : memref<64xf32, 26>, vector<64xf32>
+  %cmp = arith.cmpf oeq, %lhs, %rhs : vector<64xf32>
+  vector.transfer_write %cmp, %buffer[%c0] {in_bounds = [true]} : vector<64xi1>, memref<64xi1, 26>
+  return
+}
+
+// CHECK-LABEL: func.func @lower_mask_alloca_to_tensor(%arg0: memref<64xf32, 26>, %arg1: memref<64xf32, 26>) -> tensor<64xi1, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: %[[LOCAL_TENSOR:.*]] = ascendc.local_tensor_auto veccalc() : <64xui8>
+// CHECK: %[[TENSOR:.*]] = builtin.unrealized_conversion_cast %[[LOCAL_TENSOR:.*]] : !ascendc.local_tensor<64xui8> to tensor<64xi1, #asctile.local<UB>>
+// CHECK: return %[[TENSOR:.*]]
+func.func @lower_mask_alloca_to_tensor(%lhsMem: memref<64xf32, 26>, %rhsMem: memref<64xf32, 26>) -> tensor<64xi1, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %buffer = memref.alloca() : memref<64xi1, 26>
+  %lhs = vector.transfer_read %lhsMem[%c0], %pad {in_bounds = [true]} : memref<64xf32, 26>, vector<64xf32>
+  %rhs = vector.transfer_read %rhsMem[%c0], %pad {in_bounds = [true]} : memref<64xf32, 26>, vector<64xf32>
+  %cmp = arith.cmpf oeq, %lhs, %rhs : vector<64xf32>
+  vector.transfer_write %cmp, %buffer[%c0] {in_bounds = [true]} : vector<64xi1>, memref<64xi1, 26>
+  %tensor = ascvf2.to_tensor %buffer : memref<64xi1, 26> to tensor<64xi1, #asctile.local<UB>>
+  return %tensor : tensor<64xi1, #asctile.local<UB>>
+}

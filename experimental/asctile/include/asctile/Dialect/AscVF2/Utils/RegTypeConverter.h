@@ -12,13 +12,15 @@
 #define ASCTILE_DIALECT_ASCVF2_UTILS_REG_TYPE_CONVERTER_H
 
 #include "asctile/Dialect/AscTile/IR/AscTile.h"
+#include "asctile/Dialect/AscVF2/Utils/Utils.h"
 
 #include "ascir/Dialect/Asc/IR/Asc.h"
 
+#include "mlir/Dialect/Vector/IR/VectorOps.h"
 #include "mlir/IR/AffineMap.h"
 #include "mlir/IR/BuiltinTypes.h"
 #include "mlir/Transforms/DialectConversion.h"
-#include "llvm/Config/llvm-config.h"
+#include "llvm/ADT/TypeSwitch.h"
 
 #include <climits>
 #include <optional>
@@ -46,8 +48,29 @@ struct RegTypeConverter : TypeConverter {
             if (!type.getElementType().isInteger(1) || !type.hasStaticShape())
                 return std::optional<Type>{};
             return std::optional<Type>{MemRefType::get(
-                {type.getNumElements()}, IntegerType::get(type.getContext(), maskPackSize),
+                {type.getNumElements()}, IntegerType::get(type.getContext(), maskPackSize, IntegerType::Unsigned),
                 AffineMap::getMultiDimIdentityMap(1, type.getContext()), type.getMemorySpace())};
+        });
+        // TODO: change to retrieving an attribute ascvf2::maskTypeAttr
+        addConversion([](Value v) -> std::optional<Type> {
+            Operation* op = v.getDefiningOp();
+            if (!op)
+                return std::nullopt;
+            if (auto maskOp = dyn_cast<vector::MaskOp>(op)) {
+                if (auto* maskedOp = ascvf2::getMaskedOperation(maskOp))
+                    op = maskedOp;
+            }
+            return llvm::TypeSwitch<Operation*, std::optional<Type>>(op)
+                .Case<arith::CmpIOp, arith::CmpFOp>([](auto op) {
+                    auto type = dyn_cast<VectorType>(op.getLhs().getType());
+                    if (!type)
+                        return std::optional<Type>{};
+                    auto maskType = ascendc::MaskRegType::get(
+                        IntegerType::get(
+                            type.getContext(), type.getElementType().getIntOrFloatBitWidth(), IntegerType::Unsigned));
+                    return std::optional<Type>{maskType};
+                })
+                .Default([](Operation*) { return std::optional<Type>{}; });
         });
         addSourceMaterialization(addUnrealizedCast);
         addTargetMaterialization(addUnrealizedCast);

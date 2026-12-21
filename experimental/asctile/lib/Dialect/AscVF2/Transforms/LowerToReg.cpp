@@ -49,25 +49,29 @@ enum : unsigned { AnyPatterns = 1, ReductionPatterns = 10 };
 constexpr unsigned unalignedLoadMaxBytes = 4;
 constexpr unsigned unalignedStoreMaxBytes = 8;
 
-// The mask register store writes the mask bits of a full hardware vector in one chunk: (register bits / element
-// bits / 8) bytes per chunk, 8 bytes for 32-bit types, 16 bytes for 16-bit types and 32 bytes for 8-bit types.
-constexpr unsigned kMaskStoreMaxBytes = 32;
-
-unsigned getMaskStoreUnit(unsigned elementBytes) { return kMaskStoreMaxBytes / elementBytes; }
-
 // The mask register store uses a b32 pointer view for 32-bit element types and a b16 view otherwise.
 unsigned getMaskStoreViewWidth(unsigned elementBytes) { return elementBytes >= 4 ? 32 : 16; }
 
-// Computes the byte address of a mask chunk following the AscVF layout: leading axes are addressed one byte per
-// element and the last axis is bit-packed, so the chunk starting at element offset starts at byte lastOffset / 8.
+std::pair<Type, SmallVector<int64_t>> getPhysicalType(Type elementType, ArrayRef<int64_t> shape)
+{
+    if (!elementType.isInteger(1))
+        return {elementType, SmallVector<int64_t>(shape)};
+    return {
+        IntegerType::get(elementType.getContext(), ascvf2::RegTypeConverter::maskPackSize, IntegerType::Unsigned),
+        SmallVector<int64_t>{ShapedType::getNumElements(shape)}};
+}
+
+ascendc::LocalTensorType getPhysicalTensorType(ascendc::LocalTensorType type)
+{
+    auto [elementType, shape] = getPhysicalType(type.getElementType(), type.getShape());
+    return ascendc::LocalTensorType::get(shape, elementType);
+}
+
 Value createMaskByteOffset(ConversionPatternRewriter& rewriter, Location loc, MemRefType sourceType, Value flatOffset)
 {
-    Value lastOffset = rewriter.create<arith::RemSIOp>(
-        loc, flatOffset, rewriter.create<arith::ConstantIndexOp>(loc, sourceType.getShape().back()));
-    Value leadingOffset = rewriter.create<arith::SubIOp>(loc, flatOffset, lastOffset);
-    Value packedOffset = rewriter.create<arith::DivSIOp>(
-        loc, lastOffset, rewriter.create<arith::ConstantIndexOp>(loc, ascvf2::RegTypeConverter::maskPackSize));
-    return rewriter.create<arith::AddIOp>(loc, leadingOffset, packedOffset);
+    assert(sourceType.getShape().back() % 32 == 0 && "every mask row must be 32-byte aligned");
+    return rewriter.create<arith::DivSIOp>(
+        loc, flatOffset, rewriter.create<arith::ConstantIndexOp>(loc, ascvf2::RegTypeConverter::maskPackSize));
 }
 
 ascendc::CMPMODE getCmpMode(arith::CmpFPredicate predicate)
@@ -413,7 +417,10 @@ struct ConvertAlloca : public OpConversionPattern<memref::AllocaOp> {
         if (!bufferType || !bufferType.hasStaticShape() || !memorySpace ||
             memorySpace.getValue().getSExtValue() != static_cast<int64_t>(asctile::TensorLocation::UB))
             return failure();
-
+        auto [elementType, shape] = getPhysicalType(bufferType.getElementType(), bufferType.getShape());
+        MemRefLayoutAttrInterface layout =
+            bufferType.getElementType().isInteger(1) ? MemRefLayoutAttrInterface{} : bufferType.getLayout();
+        bufferType = MemRefType::get(shape, elementType, layout, bufferType.getMemorySpace());
         auto tensorType = ascendc::LocalTensorType::get(bufferType.getShape(), bufferType.getElementType());
         auto tensor = rewriter.create<ascendc::LocalTensorAutoOp>(op.getLoc(), tensorType);
         rewriter.replaceOpWithNewOp<ascendc::LocalTensorGetPhyAddrV2Op>(op, bufferType, tensor);
@@ -429,6 +436,8 @@ struct ConvertToTensor : public OpConversionPattern<ascvf2::ToTensorOp> {
         ascvf2::ToTensorOp op, OpAdaptor adaptor, ConversionPatternRewriter& rewriter) const override
     {
         Type resultType = typeConverter->convertType(op.getResult().getType());
+        if (auto tensorType = dyn_cast<ascendc::LocalTensorType>(resultType))
+            resultType = getPhysicalTensorType(tensorType);
         if (auto phyAddr = adaptor.getBuffer().getDefiningOp<ascendc::LocalTensorGetPhyAddrV2Op>()) {
             Value tensor = phyAddr.getTensor();
             if (tensor.getType() == resultType) {
@@ -969,6 +978,8 @@ struct ConvertMaskTransferRead : public OpConversionPattern<vector::TransferRead
 struct ConvertMaskTransferWrite : public OpConversionPattern<vector::TransferWriteOp> {
     using OpConversionPattern<vector::TransferWriteOp>::OpConversionPattern;
 
+    unsigned kMaskStoreMaxBytes = 32;
+
     LogicalResult matchAndRewrite(
         vector::TransferWriteOp op, typename vector::TransferWriteOp::Adaptor,
         ConversionPatternRewriter& rewriter) const override
@@ -978,45 +989,46 @@ struct ConvertMaskTransferWrite : public OpConversionPattern<vector::TransferWri
             return failure();
         if (!isContiguousTransfer(op.getBase(), vectorType, op.getInBounds(), op.getPermutationMap(), op.getIndices()))
             return failure();
-        Value mask = rewriter.getRemappedValue(op.getVector());
-        if (!isa<ascendc::MaskRegType>(mask.getType()))
-            return failure();
 
+        Value mask = rewriter.getRemappedValue(op.getVector());
+        auto maskType = dyn_cast<ascendc::MaskRegType>(mask.getType());
+        if (!maskType)
+            return failure();
+        auto elemType = maskType.getElementType();
+        if (!elemType || !elemType.isIntOrFloat())
+            return failure();
         FailureOr<Value> source = rewriter.getRemappedValue(op.getBase());
         if (failed(source))
             return failure();
+        auto loc = op.getLoc();
         auto packedType = cast<MemRefType>((*source).getType());
-        Value flatOffset = createTransferOffset(
-            rewriter, op.getLoc(), cast<MemRefType>(op.getBase().getType()), op.getIndices(), false);
-        Value byteOffset =
-            createMaskByteOffset(rewriter, op.getLoc(), cast<MemRefType>(op.getBase().getType()), flatOffset);
-        // The store writes the mask bits of a full hardware vector in one chunk; the unit and the pointer view
-        // follow the element type of the compare that produced the stored mask register.
-        auto compare = dyn_cast_or_null<ascendc::CompareRegOp>(mask.getDefiningOp());
-        if (!compare)
-            return failure();
-        auto simpleMask = compare.getMaskReg().getDefiningOp<ascvf2::SimpleMaskRegOp>();
-        if (!simpleMask)
-            return failure();
-        FailureOr<unsigned> elementSize = ascvf2::getElementSizeInBytes(simpleMask.getElementType());
+        Value flatOffset =
+            createTransferOffset(rewriter, loc, cast<MemRefType>(op.getBase().getType()), op.getIndices(), false);
+        Value byteOffset = createMaskByteOffset(rewriter, loc, cast<MemRefType>(op.getBase().getType()), flatOffset);
+
+        FailureOr<unsigned> elementSize = ascvf2::getElementSizeInBytes(elemType);
         if (failed(elementSize) || *elementSize == 0 || kMaskStoreMaxBytes % *elementSize != 0)
             return failure();
-        unsigned storeUnit = getMaskStoreUnit(*elementSize);
+        unsigned storeUnit = kMaskStoreMaxBytes / *elementSize;
         Value sourceAddress =
-            rewriter.create<emitasc::PtrOffsetOp>(op.getLoc(), packedType, *source, IntegerAttr{}, byteOffset);
+            rewriter.create<emitasc::PtrOffsetOp>(loc, packedType, *source, IntegerAttr{}, byteOffset);
         auto viewType = MemRefType::get(
-            packedType.getShape(), rewriter.getIntegerType(getMaskStoreViewWidth(*elementSize), false),
+            packedType.getShape(), rewriter.getIntegerType(elemType.getIntOrFloatBitWidth(), false),
             packedType.getLayout(), packedType.getMemorySpace());
-        Value castedAddress = rewriter.create<emitasc::ReinterpretCastOp>(op.getLoc(), viewType, sourceAddress);
-        Value unalignRegister =
-            rewriter.create<ascendc::UnalignRegOp>(op.getLoc(), ascendc::UnalignRegType::get(rewriter.getContext()));
-        rewriter.create<ascendc::StoreUnAlignOp>(op.getLoc(), castedAddress, mask, unalignRegister);
-        Value tailOffset = rewriter.create<arith::AddIOp>(
-            op.getLoc(), byteOffset, rewriter.create<arith::ConstantIndexOp>(op.getLoc(), storeUnit));
-        Value tailAddress =
-            rewriter.create<emitasc::PtrOffsetOp>(op.getLoc(), packedType, *source, IntegerAttr{}, tailOffset);
-        rewriter.create<ascendc::StoreUnAlignPostOp>(
-            op.getLoc(), tailAddress, unalignRegister, rewriter.create<arith::ConstantIndexOp>(op.getLoc(), 0));
+        if (*elementSize == 1) {
+            rewriter.create<ascendc::StoreMaskAlignOp>(loc, sourceAddress, mask, ascendc::MaskDist::DIST_NORM);
+        } else {
+            Value castedAddress = rewriter.create<emitasc::ReinterpretCastOp>(loc, viewType, sourceAddress);
+            Value unalignRegister =
+                rewriter.create<ascendc::UnalignRegOp>(loc, ascendc::UnalignRegType::get(rewriter.getContext()));
+            rewriter.create<ascendc::StoreUnAlignOp>(loc, castedAddress, mask, unalignRegister);
+            Value tailOffset = rewriter.create<arith::AddIOp>(
+                loc, byteOffset, rewriter.create<arith::ConstantIndexOp>(loc, storeUnit));
+            Value tailAddress =
+                rewriter.create<emitasc::PtrOffsetOp>(loc, packedType, *source, IntegerAttr{}, tailOffset);
+            rewriter.create<ascendc::StoreUnAlignPostOp>(
+                loc, tailAddress, unalignRegister, rewriter.create<arith::ConstantIndexOp>(loc, 0));
+        }
         rewriter.eraseOp(op);
         return success();
     }
@@ -1052,8 +1064,9 @@ struct ConvertCompare : public ConvertMaskedOp<SourceOp> {
             rewriter.create<ascendc::DuplicateScalarRegOp>(maskedOp.getLoc(), duplicate, source1);
             source1 = duplicate;
         }
-        Value destination =
-            rewriter.create<ascendc::MaskRegOp>(maskedOp.getLoc(), ascendc::MaskRegType::get(rewriter.getContext()));
+        Value destination = rewriter.create<ascendc::MaskRegOp>(
+            maskedOp.getLoc(),
+            ascendc::MaskRegType::get(rewriter.getIntegerType(sourceType.getIntOrFloatBitWidth(), false)));
         auto compare = rewriter.create<ascendc::CompareRegOp>(
             maskedOp.getLoc(), destination, source0, source1, mask,
             ascendc::CMPMODEAttr::get(rewriter.getContext(), getCmpMode(maskedOp.getPredicate())));
