@@ -459,18 +459,8 @@ struct ConvertReduce : public OpConversionPattern<ascvf2::ReduceOp> {
     LogicalResult matchAndRewrite(
         ascvf2::ReduceOp op, OpAdaptor adaptor, ConversionPatternRewriter& rewriter) const override
     {
-        auto vectorType = dyn_cast<VectorType>(op.getInput().getType());
+        VectorType vectorType = op.getInput().getType();
         Value source = adaptor.getInput();
-        if (!isa<ascendc::RegTensorType>(source.getType())) {
-            auto castOp = source.getDefiningOp<UnrealizedConversionCastOp>();
-            source = castOp && castOp.getInputs().size() == 1 &&
-                             isa<ascendc::RegTensorType>(castOp.getInputs().front().getType()) ?
-                         castOp.getInputs().front() :
-                         Value{};
-        }
-        if (!vectorType || !source)
-            return failure();
-
         Value destination = createRegTensor(rewriter, op.getLoc(), vectorType.getElementType());
         FailureOr<Value> mask = createFullMask(rewriter, op.getOperation(), vectorType);
         if (failed(mask))
@@ -484,6 +474,57 @@ struct ConvertReduce : public OpConversionPattern<ascvf2::ReduceOp> {
                 break;
             case asctile::ReduceKind::Min:
                 rewriter.create<ascendc::ReduceMinRegOp>(op.getLoc(), destination, source, *mask);
+                break;
+            default:
+                return failure();
+        }
+        rewriter.replaceOp(op, destination);
+        return success();
+    }
+};
+
+template <typename SourceOp, typename TargetOp>
+struct ConvertPartialReduce : public OpConversionPattern<SourceOp> {
+    using OpConversionPattern<SourceOp>::OpConversionPattern;
+    using typename OpConversionPattern<SourceOp>::OpAdaptor;
+
+    LogicalResult matchAndRewrite(SourceOp op, OpAdaptor adaptor, ConversionPatternRewriter& rewriter) const override
+    {
+        VectorType vectorType = op.getInput().getType();
+        Value destination = createRegTensor(rewriter, op.getLoc(), vectorType.getElementType());
+        FailureOr<Value> mask = createFullMask(rewriter, op.getOperation(), vectorType);
+        if (failed(mask))
+            return failure();
+        rewriter.create<TargetOp>(op.getLoc(), destination, adaptor.getInput(), *mask);
+        rewriter.replaceOp(op, destination);
+        return success();
+    }
+};
+
+struct ConvertReduceBlock : public OpConversionPattern<ascvf2::ReduceBlockOp> {
+    using OpConversionPattern<ascvf2::ReduceBlockOp>::OpConversionPattern;
+    using typename OpConversionPattern<ascvf2::ReduceBlockOp>::OpAdaptor;
+
+    LogicalResult matchAndRewrite(
+        ascvf2::ReduceBlockOp op, OpAdaptor adaptor, ConversionPatternRewriter& rewriter) const override
+    {
+        VectorType vectorType = op.getInput().getType();
+        Value destination = createRegTensor(rewriter, op.getLoc(), vectorType.getElementType());
+        FailureOr<Value> mask = createFullMask(rewriter, op.getOperation(), vectorType);
+        if (failed(mask))
+            return failure();
+        switch (op.getKind()) {
+            case asctile::ReduceKind::Sum:
+                rewriter.create<ascendc::ReduceSumWithDataBlockRegOp>(
+                    op.getLoc(), destination, adaptor.getInput(), *mask);
+                break;
+            case asctile::ReduceKind::Max:
+                rewriter.create<ascendc::ReduceMaxWithDataBlockRegOp>(
+                    op.getLoc(), destination, adaptor.getInput(), *mask);
+                break;
+            case asctile::ReduceKind::Min:
+                rewriter.create<ascendc::ReduceMinWithDataBlockRegOp>(
+                    op.getLoc(), destination, adaptor.getInput(), *mask);
                 break;
             default:
                 return failure();
@@ -845,7 +886,7 @@ struct ConvertTransferWrite : public OpConversionPattern<vector::TransferWriteOp
         }
         // A store of a whole register marked ascvf2.unalign has no provably 32-byte aligned address and uses the
         // unaligned register API; masked stores keep the aligned API because it is the only one that applies a mask.
-        bool unaligned = op.getVectorType().getDimSize(0) > 1 && !op.getMask() && op->hasAttr(ascvf2::unalignAttr);
+        bool unaligned = op.getVectorType().getDimSize(0) > 1 && op->hasAttr(ascvf2::unalignAttr);
         if (unaligned) {
             FailureOr<unsigned> elementSize = ascvf2::getElementSizeInBytes(op.getVectorType().getElementType());
             if (failed(elementSize) || *elementSize > unalignedStoreMaxBytes)
@@ -882,7 +923,10 @@ struct ConvertTransferWrite : public OpConversionPattern<vector::TransferWriteOp
                 op.getLoc(), sourceMemref.getType(), sourceMemref, IntegerAttr{}, destinationOffset);
             Value unalignRegister = rewriter.create<ascendc::UnalignRegOp>(
                 op.getLoc(), ascendc::UnalignRegType::get(rewriter.getContext()));
-            rewriter.create<ascendc::StoreUnAlignOp>(op.getLoc(), destination, vector, unalignRegister);
+            // TODO: Use info from createMask for postUpdateStride
+            rewriter.create<ascendc::StoreUnAlignOp>(
+                op.getLoc(), destination, vector, unalignRegister,
+                rewriter.create<arith::ConstantIndexOp>(op.getLoc(), op.getVectorType().getDimSize(0)));
             // The unaligned store keeps the bytes that cross the block boundary in the unaligned register, and the
             // post operation flushes them past the stored vector.
             Value tailOffset = rewriter.create<arith::AddIOp>(
@@ -1021,7 +1065,8 @@ struct ConvertMaskTransferWrite : public OpConversionPattern<vector::TransferWri
             Value castedAddress = rewriter.create<emitasc::ReinterpretCastOp>(loc, viewType, sourceAddress);
             Value unalignRegister =
                 rewriter.create<ascendc::UnalignRegOp>(loc, ascendc::UnalignRegType::get(rewriter.getContext()));
-            rewriter.create<ascendc::StoreUnAlignOp>(loc, castedAddress, mask, unalignRegister);
+            rewriter.create<ascendc::StoreUnAlignOp>(
+                loc, castedAddress, mask, unalignRegister, rewriter.create<arith::ConstantIndexOp>(loc, storeUnit));
             Value tailOffset = rewriter.create<arith::AddIOp>(
                 loc, byteOffset, rewriter.create<arith::ConstantIndexOp>(loc, storeUnit));
             Value tailAddress =
@@ -1226,7 +1271,7 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
             return !vectorType || vectorType.getRank() != 1;
         });
         target.addLegalOp<ascvf2::SimpleMaskRegOp, ascvf2::VFGroupOp, ascvf2::YieldOp, UnrealizedConversionCastOp>();
-        target.addIllegalOp<ascvf2::ToBufferOp, ascvf2::ToTensorOp>();
+        target.addIllegalOp<ascvf2::ToBufferOp, ascvf2::ToTensorOp, ascvf2::ReduceBlockOp, ascvf2::ReducePairOp>();
         target.addIllegalOp<memref::AllocaOp>();
         target.addDynamicallyLegalOp<vector::MaskOp>([](vector::MaskOp op) {
             Operation* maskedOperation = ascvf2::getMaskedOperation(op);
@@ -1259,7 +1304,9 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
         target.addDynamicallyLegalOp<arith::ConstantOp>(
             [](arith::ConstantOp op) { return !isSupportedVectorConstant(op); });
         RewritePatternSet patterns(context);
-        patterns.add<ConvertReduce>(typeConverter, context, PatternBenefit(ReductionPatterns));
+        patterns.add<
+            ConvertReduce, ConvertReduceBlock, ConvertPartialReduce<ascvf2::ReducePairOp, ascendc::PairReduceSumRegOp>>(
+            typeConverter, context, PatternBenefit(ReductionPatterns));
         patterns.add<
             ConvertVecScalarDupOp<ascvf2::AddSOp, ascendc::AddRegOp>,
             ConvertVecScalarDupOp<ascvf2::SubSOp, ascendc::SubRegOp>,

@@ -156,7 +156,7 @@ void materialize(emitasc::VecScopeOp vecScopeOp, Type groupType)
                         MemRefType::get(shape, intType, {}, static_cast<int>(ascendc::AddressSpace::ubuf)),
                         dstAddrWithOffset);
                     builder.create<ascendc::StoreUnAlignOp>(
-                        builder.getUnknownLoc(), castedOffset, store.getSrcReg(), ureg);
+                        builder.getUnknownLoc(), castedOffset, store.getSrcReg(), ureg, Value{});
                     auto maskElemCount = 256 / sizeOfType;
                     auto sizeInUi8 = maskElemCount / 8;
                     auto step = sizeInUi8;

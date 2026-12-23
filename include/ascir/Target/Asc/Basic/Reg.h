@@ -42,7 +42,9 @@ template <typename RegOp>
 LogicalResultForT<
     RegOp, ascendc::AbsRegOp, ascendc::ExpRegOp, ascendc::LnRegOp, ascendc::LogRegOp, ascendc::Log10RegOp,
     ascendc::MaskNotRegOp, ascendc::NegRegOp, ascendc::NotRegOp, ascendc::ReluRegOp, ascendc::SqrtRegOp,
-    ascendc::ReduceMaxRegOp, ascendc::ReduceMinRegOp, ascendc::ReduceSumRegOp, ascendc::DuplicateRegOp>
+    ascendc::ReduceMaxRegOp, ascendc::ReduceMinRegOp, ascendc::ReduceSumRegOp, ascendc::ReduceSumWithDataBlockRegOp,
+    ascendc::ReduceMaxWithDataBlockRegOp, ascendc::ReduceMinWithDataBlockRegOp, ascendc::PairReduceSumRegOp,
+    ascendc::DuplicateRegOp>
 printOperation(CodeEmitter& emitter, RegOp op)
 {
     auto& os = emitter.ostream();

@@ -178,7 +178,7 @@ func.func @lower_broadcast_transfer_read(%arg0: memref<1xf32, 26>, %arg1: index)
 // CHECK-NEXT: ascendc.duplicate_reg %1, %0, %2 : !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
 // CHECK-NEXT: %3 = emitasc.ptr_offset %arg1[%arg2] : memref<32xf32, 26>, memref<32xf32, 26>
 // CHECK-NEXT: %4 = ascendc.unalign_reg : !ascendc.unalign_reg
-// CHECK-NEXT: ascendc.vst_unalign_reg %3, %1, %4 : memref<32xf32, 26>, !ascendc.reg_tensor<f32>, !ascendc.unalign_reg
+// CHECK-NEXT: ascendc.vst_unalign_reg %3, %1, %4, %c32 : memref<32xf32, 26>, !ascendc.reg_tensor<f32>, !ascendc.unalign_reg, index
 // CHECK-NEXT: %5 = arith.addi %arg2, %c32 : index
 // CHECK-NEXT: %6 = emitasc.ptr_offset %arg1[%5] : memref<32xf32, 26>, memref<32xf32, 26>
 // CHECK-NEXT: ascendc.vst_unalign_post_reg %6, %4, %c0 : memref<32xf32, 26>, !ascendc.unalign_reg, index
@@ -313,7 +313,7 @@ func.func @lower_aligned_transfer_write(%arg0: vector<64xf32>, %arg1: memref<64x
 // CHECK-NEXT: ascendc.vld_unalign_reg %0, %2, %1 : !ascendc.reg_tensor<f32>, !ascendc.unalign_reg, memref<128xf32, 26>
 // CHECK-NEXT: %3 = emitasc.ptr_offset %arg1[%c1] : memref<128xf32, 26>, memref<128xf32, 26>
 // CHECK-NEXT: %4 = ascendc.unalign_reg : !ascendc.unalign_reg
-// CHECK-NEXT: ascendc.vst_unalign_reg %3, %0, %4 : memref<128xf32, 26>, !ascendc.reg_tensor<f32>, !ascendc.unalign_reg
+// CHECK-NEXT: ascendc.vst_unalign_reg %3, %0, %4, %c64 : memref<128xf32, 26>, !ascendc.reg_tensor<f32>, !ascendc.unalign_reg, index
 // CHECK-NEXT: %5 = emitasc.ptr_offset %arg1[%c65] : memref<128xf32, 26>, memref<128xf32, 26>
 // CHECK-NEXT: ascendc.vst_unalign_post_reg %5, %4, %c0 : memref<128xf32, 26>, !ascendc.unalign_reg, index
 // CHECK-NEXT: return
@@ -328,12 +328,15 @@ func.func @lower_unaligned_transfers(%arg0: memref<128xf32, 26>, %arg1: memref<1
 
 // CHECK-LABEL: func.func @lower_masked_unaligned_write(%arg0: vector<64xf32>, %arg1: memref<128xf32, 26>, %arg2: index) attributes {ascvf2.vector_func} {
 // CHECK:      %0 = builtin.unrealized_conversion_cast %arg0 : vector<64xf32> to !ascendc.reg_tensor<f32>
-// CHECK-NEXT: %1 = ascvf2.simple_mask_reg dynamic %arg2 : !ascendc.mask_reg<f32>
-// CHECK-NEXT: %2 = emitasc.ptr_offset %arg1[%c1] : memref<128xf32, 26>, memref<128xf32, 26>
-// CHECK-NEXT: ascendc.data_copy_vst_reg %2, %0, %1 {dist = 16 : i32} : memref<128xf32, 26>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
+// CHECK-NEXT: %1 = emitasc.ptr_offset %arg1[%c1] : memref<128xf32, 26>, memref<128xf32, 26>
+// CHECK-NEXT: %2 = ascendc.unalign_reg : !ascendc.unalign_reg
+// CHECK-NEXT: ascendc.vst_unalign_reg %1, %0, %2, %c64 : memref<128xf32, 26>, !ascendc.reg_tensor<f32>, !ascendc.unalign_reg, index
+// CHECK-NEXT: %3 = emitasc.ptr_offset %arg1[%c65] : memref<128xf32, 26>, memref<128xf32, 26>
+// CHECK-NEXT: ascendc.vst_unalign_post_reg %3, %2, %c0 : memref<128xf32, 26>, !ascendc.unalign_reg, index
 // CHECK-NEXT: return
 // CHECK-NEXT: }
-// CHECK-NOT: vst_unalign
+// CHECK-NOT: ascvf2.simple_mask_reg
+// CHECK-NOT: ascendc.data_copy_vst_reg
 func.func @lower_masked_unaligned_write(%arg0: vector<64xf32>, %arg1: memref<128xf32, 26>, %arg2: index) attributes {ascvf2.vector_func} {
   %c1 = arith.constant 1 : index
   %mask = vector.create_mask %arg2 : vector<64xi1>
@@ -418,7 +421,7 @@ func.func @lower_mask_store_aligned(%lhsMem: memref<256xi8, 26>, %rhsMem: memref
 // CHECK-NEXT: ascendc.compare_reg %[[CMP]], %[[LHS]], %[[RHS]], %[[ALL]] {cmpMode = 2 : i64} : !ascendc.mask_reg<ui32>, !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg<f32>
 // CHECK-NEXT: %[[VIEW:.*]] = emitasc.reinterpret_cast %[[BUFFER]] : memref<64xui8, 26> to memref<64xui32, 26>
 // CHECK-NEXT: %[[UREG:.*]] = ascendc.unalign_reg : !ascendc.unalign_reg
-// CHECK-NEXT: ascendc.vst_unalign_reg %[[VIEW]], %[[CMP]], %[[UREG]] : memref<64xui32, 26>, !ascendc.mask_reg<ui32>, !ascendc.unalign_reg
+// CHECK-NEXT: ascendc.vst_unalign_reg %[[VIEW]], %[[CMP]], %[[UREG]], %[[STEP]] : memref<64xui32, 26>, !ascendc.mask_reg<ui32>, !ascendc.unalign_reg, index
 // CHECK-NEXT: %[[TAIL:.*]] = emitasc.ptr_offset %[[BUFFER]][%[[STEP]]] : memref<64xui8, 26>, memref<64xui8, 26>
 // CHECK-NEXT: ascendc.vst_unalign_post_reg %[[TAIL]], %[[UREG]], %[[ZERO]] : memref<64xui8, 26>, !ascendc.unalign_reg, index
 // CHECK-NEXT: return
@@ -447,7 +450,7 @@ func.func @lower_mask_store_unaligned(%lhsMem: memref<64xf32, 26>, %rhsMem: memr
 // CHECK-NEXT: ascendc.compare_reg %[[CMP]], %[[LHS]], %[[RHS]], %[[ALL]] {cmpMode = 2 : i64} : !ascendc.mask_reg<ui32>, !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg<f32>
 // CHECK-NEXT: %[[VIEW:.*]] = emitasc.reinterpret_cast %[[BUFFER]] : memref<64xui8, 26> to memref<64xui32, 26>
 // CHECK-NEXT: %[[UREG:.*]] = ascendc.unalign_reg : !ascendc.unalign_reg
-// CHECK-NEXT: ascendc.vst_unalign_reg %[[VIEW]], %[[CMP]], %[[UREG]] : memref<64xui32, 26>, !ascendc.mask_reg<ui32>, !ascendc.unalign_reg
+// CHECK-NEXT: ascendc.vst_unalign_reg %[[VIEW]], %[[CMP]], %[[UREG]], %[[STEP]] : memref<64xui32, 26>, !ascendc.mask_reg<ui32>, !ascendc.unalign_reg, index
 // CHECK-NEXT: %[[TAIL:.*]] = emitasc.ptr_offset %[[BUFFER]][%[[STEP]]] : memref<64xui8, 26>, memref<64xui8, 26>
 // CHECK-NEXT: ascendc.vst_unalign_post_reg %[[TAIL]], %[[UREG]], %[[ZERO]] : memref<64xui8, 26>, !ascendc.unalign_reg, index
 // CHECK-NEXT: return
@@ -477,4 +480,35 @@ func.func @lower_mask_alloca_to_tensor(%lhsMem: memref<64xf32, 26>, %rhsMem: mem
   vector.transfer_write %cmp, %buffer[%c0] {in_bounds = [true]} : vector<64xi1>, memref<64xi1, 26>
   %tensor = ascvf2.to_tensor %buffer : memref<64xi1, 26> to tensor<64xi1, #asctile.local<UB>>
   return %tensor : tensor<64xi1, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @lower_partial_reduce(%arg0: vector<64xf32>) -> vector<4xf32> attributes {ascvf2.vector_func} {
+// CHECK-NEXT: %[[SRC:.*]] = builtin.unrealized_conversion_cast %arg0 : vector<64xf32> to !ascendc.reg_tensor<f32>
+// CHECK-NEXT: %[[BLOCK_DST:.*]] = ascendc.reg_tensor : <f32>
+// CHECK-NEXT: %[[MASK64:.*]] = ascvf2.simple_mask_reg static 64 : !ascendc.mask_reg<f32>
+// CHECK-NEXT: ascendc.reduce_sum_with_data_block_reg %[[BLOCK_DST]], %[[SRC]], %[[MASK64]]
+// CHECK-NEXT: %[[PAIR_DST0:.*]] = ascendc.reg_tensor : <f32>
+// CHECK: %[[MASK8:.*]] = ascvf2.simple_mask_reg static 8 : !ascendc.mask_reg<f32>
+// CHECK-NEXT: ascendc.pair_reduce_sum_reg %[[PAIR_DST0]], %[[BLOCK_DST]], %[[MASK8]]
+func.func @lower_partial_reduce(%arg0: vector<64xf32>) -> vector<4xf32> attributes {ascvf2.vector_func} {
+  %0 = ascvf2.reduce_block <sum> %arg0 : vector<64xf32> to vector<8xf32>
+  %1 = ascvf2.reduce_pair <sum> %0 : vector<8xf32> to vector<4xf32>
+  return %1 : vector<4xf32>
+}
+
+// CHECK-LABEL: func.func @lower_data_block_reductions(%arg0: vector<64xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>)
+// CHECK-NEXT: %[[SRC:.*]] = builtin.unrealized_conversion_cast %arg0 : vector<64xf32> to !ascendc.reg_tensor<f32>
+// CHECK-NEXT: %[[SUM_DST:.*]] = ascendc.reg_tensor : <f32>
+// CHECK: %[[MASK64:.*]] = ascvf2.simple_mask_reg static 64 : !ascendc.mask_reg<f32>
+// CHECK-NEXT: ascendc.reduce_sum_with_data_block_reg %[[SUM_DST]], %[[SRC]], %[[MASK64]]
+// CHECK-NEXT: %[[MAX_DST:.*]] = ascendc.reg_tensor : <f32>
+// CHECK: ascendc.reduce_max_with_data_block_reg %[[MAX_DST]], %[[SRC]], %[[MASK64]]
+// CHECK-NEXT: %[[MIN_DST:.*]] = ascendc.reg_tensor : <f32>
+// CHECK: ascendc.reduce_min_with_data_block_reg %[[MIN_DST]], %[[SRC]], %[[MASK64]]
+// CHECK-NOT: ascvf2.reduce_block
+func.func @lower_data_block_reductions(%arg0: vector<64xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>) attributes {ascvf2.vector_func} {
+  %sum = ascvf2.reduce_block <sum> %arg0 : vector<64xf32> to vector<8xf32>
+  %max = ascvf2.reduce_block <max> %arg0 : vector<64xf32> to vector<8xf32>
+  %min = ascvf2.reduce_block <min> %arg0 : vector<64xf32> to vector<8xf32>
+  return %sum, %max, %min : vector<8xf32>, vector<8xf32>, vector<8xf32>
 }

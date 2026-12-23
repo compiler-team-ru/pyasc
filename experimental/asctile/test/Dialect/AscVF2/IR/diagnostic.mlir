@@ -102,3 +102,59 @@ func.func @reject_cast_shape_mismatch(%arg0: vector<8xf16>) -> vector<16xf32> {
   %0 = ascvf2.cast <noround> %arg0 : vector<8xf16> to vector<16xf32>
   return %0 : vector<16xf32>
 }
+
+// -----
+
+func.func @reject_data_block_result_length(%arg0: vector<64xf32>) -> vector<4xf32> {
+  // expected-error@+1 {{result length must be the input length divided by the data block length}}
+  %0 = ascvf2.reduce_block <sum> %arg0 : vector<64xf32> to vector<4xf32>
+  return %0 : vector<4xf32>
+}
+
+// -----
+
+func.func @reject_data_block_input_length(%arg0: vector<60xf32>) -> vector<7xf32> {
+  // expected-error@+1 {{input length must be a multiple of the data block length}}
+  %0 = ascvf2.reduce_block <sum> %arg0 : vector<60xf32> to vector<7xf32>
+  return %0 : vector<7xf32>
+}
+
+// -----
+
+func.func @reject_data_block_rank(%arg0: vector<2x64xf32>) -> vector<2x8xf32> {
+  // expected-error@+1 {{only rank-one vectors are supported}}
+  %0 = ascvf2.reduce_block <sum> %arg0 : vector<2x64xf32> to vector<2x8xf32>
+  return %0 : vector<2x8xf32>
+}
+
+// -----
+
+func.func @reject_data_block_kind(%arg0: vector<64xf32>) -> vector<8xf32> {
+  // expected-error@+1 {{only sum, max, and min reductions are supported}}
+  %0 = ascvf2.reduce_block <prod> %arg0 : vector<64xf32> to vector<8xf32>
+  return %0 : vector<8xf32>
+}
+
+// -----
+
+func.func @reject_pair_odd_input(%arg0: vector<7xf32>) -> vector<3xf32> {
+  // expected-error@+1 {{input length must be even}}
+  %0 = ascvf2.reduce_pair <sum> %arg0 : vector<7xf32> to vector<3xf32>
+  return %0 : vector<3xf32>
+}
+
+// -----
+
+func.func @reject_pair_result_length(%arg0: vector<8xf32>) -> vector<8xf32> {
+  // expected-error@+1 {{result length must be half of the input length}}
+  %0 = ascvf2.reduce_pair <sum> %arg0 : vector<8xf32> to vector<8xf32>
+  return %0 : vector<8xf32>
+}
+
+// -----
+
+func.func @reject_pair_kind(%arg0: vector<8xf32>) -> vector<4xf32> {
+  // expected-error@+1 {{only sum reductions are supported}}
+  %0 = ascvf2.reduce_pair <max> %arg0 : vector<8xf32> to vector<4xf32>
+  return %0 : vector<4xf32>
+}

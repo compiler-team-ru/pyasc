@@ -250,6 +250,9 @@ func.func @emit_binary_reg(%dst: !ascendc.reg_tensor<f32>, %src0: !ascendc.reg_t
 // CHECK-NEXT:  AscendC::Reg::ReduceMax(v1, v2, v3);
 // CHECK-NEXT:  AscendC::Reg::ReduceMin(v1, v2, v3);
 // CHECK-NEXT:  AscendC::Reg::ReduceSum(v1, v2, v3);
+// CHECK-NEXT:  AscendC::Reg::ReduceSumWithDataBlock(v1, v2, v3);
+// CHECK-NEXT:  AscendC::Reg::ReduceMaxWithDataBlock(v1, v2, v3);
+// CHECK-NEXT:  AscendC::Reg::ReduceMinWithDataBlock(v1, v2, v3);
 // CHECK-NEXT:  AscendC::Reg::Duplicate(v1, v2, v3);
 // CHECK-NEXT:  return;
 // CHECK-NEXT:}
@@ -267,6 +270,9 @@ func.func @emit_unary_reg(%dst: !ascendc.reg_tensor<f32>, %src: !ascendc.reg_ten
   ascendc.reduce_max_reg %dst, %src, %mask : !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
   ascendc.reduce_min_reg %dst, %src, %mask : !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
   ascendc.reduce_sum_reg %dst, %src, %mask : !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
+  ascendc.reduce_sum_with_data_block_reg %dst, %src, %mask : !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
+  ascendc.reduce_max_with_data_block_reg %dst, %src, %mask : !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
+  ascendc.reduce_min_with_data_block_reg %dst, %src, %mask : !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
   ascendc.duplicate_reg %dst, %src, %mask : !ascendc.reg_tensor<f32>, !ascendc.reg_tensor<f32>, !ascendc.mask_reg
   return
 }

@@ -103,6 +103,31 @@ def ReduceOp : AscVF2_Op<"reduce", [Pure, AllElementTypesMatch<["input", "result
   let hasVerifier = 1;
 }
 
+def ReduceBlockOp : AscVF2_Op<"reduce_block", [Pure, AllElementTypesMatch<["input", "result"]>]> {
+  let summary = "Reduce the lanes of every 32-byte data block of a vector";
+  let description = [{
+    Reduces the lanes inside each 32-byte data block of the input vector with the given kind, so every block collapses
+    to one element of the result. Mirrors `AscendC::Reg::ReduceSumWithDataBlock`, `AscendC::Reg::ReduceMaxWithDataBlock`,
+    and `AscendC::Reg::ReduceMinWithDataBlock`, which reduce eight lanes per block for 4-byte element types.
+  }];
+  let arguments = (ins AnyVectorOfNonZeroRank:$input, AscTile_ReduceKindAttr:$kind);
+  let results = (outs AnyVectorOfNonZeroRank:$result);
+  let assemblyFormat = "$kind $input attr-dict `:` type($input) `to` type($result)";
+  let hasVerifier = 1;
+}
+
+def ReducePairOp : AscVF2_Op<"reduce_pair", [Pure, AllElementTypesMatch<["input", "result"]>]> {
+  let summary = "Reduce neighbouring lane pairs of a vector";
+  let description = [{
+    Reduces neighbouring lanes pairwise with the given kind, halving the vector length. Only `sum` is supported so far,
+    mirroring `AscendC::Reg::PairReduceSum`.
+  }];
+  let arguments = (ins AnyVectorOfNonZeroRank:$input, AscTile_ReduceKindAttr:$kind);
+  let results = (outs AnyVectorOfNonZeroRank:$result);
+  let assemblyFormat = "$kind $input attr-dict `:` type($input) `to` type($result)";
+  let hasVerifier = 1;
+}
+
 def SimpleMaskRegOp : AscVF2_Op<"simple_mask_reg", [Pure]> {
   let summary = "Ephemeral register mask before AscendC materialization";
   let description = [{

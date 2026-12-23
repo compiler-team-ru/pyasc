@@ -73,6 +73,10 @@ def ShiftRightsRegOp : VecScalarRegOp<"shift_rights", "ShiftRights">;
 def ReduceMaxRegOp : ReduceRegOp<"reduce_max", "ReduceMax">;
 def ReduceSumRegOp : ReduceRegOp<"reduce_sum", "ReduceSum">;
 def ReduceMinRegOp : ReduceRegOp<"reduce_min", "ReduceMin">;
+def ReduceSumWithDataBlockRegOp : ReduceRegOp<"reduce_sum_with_data_block", "ReduceSumWithDataBlock">;
+def ReduceMaxWithDataBlockRegOp : ReduceRegOp<"reduce_max_with_data_block", "ReduceMaxWithDataBlock">;
+def ReduceMinWithDataBlockRegOp : ReduceRegOp<"reduce_min_with_data_block", "ReduceMinWithDataBlock">;
+def PairReduceSumRegOp : ReduceRegOp<"pair_reduce_sum", "PairReduceSum">;
 
 //===----------------------------------------------------------------------===//
 // Duplicate register API operations
@@ -153,9 +157,9 @@ def LoadUnAlignPreOp : RegOp<"vld_unalign_pre_reg", "LoadUnAlignPre", [AscFunc]>
 }
 
 def StoreUnAlignOp : RegOp<"vst_unalign_reg", "StoreUnAlign", [AscFunc]> {
-  let arguments = (ins AnyRankedOrUnrankedMemRef:$dst,
-                       AnyType:$srcReg,
-                       AscendC_UnalignReg:$ureg);
+  let arguments = (ins AnyRankedOrUnrankedMemRef:$dst, AnyType:$srcReg, 
+                       AscendC_UnalignReg:$ureg,
+                       Optional<AnySignlessIntegerOrIndex>:$postStride);
 }
 
 def StoreUnAlignPostOp : RegOp<"vst_unalign_post_reg", "StoreUnAlignPost", [AscFunc]> {

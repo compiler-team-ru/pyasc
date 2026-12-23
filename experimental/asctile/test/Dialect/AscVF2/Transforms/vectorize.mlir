@@ -355,10 +355,66 @@ func.func @select_with_small_mask(%arg0: tensor<5x1xf32, #asctile.local<UB>>, %a
 // CHECK: vector.transfer_read %{{.+}}, %{{.+}}, %[[mask]]
 // CHECK: vector.mask %[[mask]] { ascvf2.cast <noround> %{{.+}} : vector<64xf16> to vector<64xf32> }
 // CHECK: vector.transfer_write %{{.+}}, %{{.+}}, %[[mask]]
-// CHECK: }
 func.func @cast_widen_f16_to_f32_tail(%arg0: tensor<96xf16, #asctile.local<UB>>) -> tensor<96xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
   %0 = asctile.cast <noround> %arg0 : tensor<96xf16, #asctile.local<UB>> to tensor<96xf32, #asctile.local<UB>>
   return %0 : tensor<96xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @reg_reduce_rows32(%arg0: tensor<4x32xf32, #asctile.local<UB>>) -> tensor<4x1xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: %[[SRC:.*]] = ascvf2.to_buffer %arg0 : tensor<4x32xf32, #asctile.local<UB>> to memref<4x32xf32, 26>
+// CHECK-NEXT: %[[DST:.*]] = memref.alloca() : memref<4x1xf32, 26>
+// CHECK-NEXT: %[[FLAT_SRC:.*]] = memref.reinterpret_cast %[[SRC]] to offset: [0], sizes: [128], strides: [1] : memref<4x32xf32, 26> to memref<128xf32, 26>
+// CHECK-NEXT: %[[FLAT_DST:.*]] = memref.reinterpret_cast %[[DST]] to offset: [0], sizes: [4], strides: [1] : memref<4x1xf32, 26> to memref<4xf32, 26>
+// CHECK-NEXT: affine.for %arg1 = 0 to 4 step 2 {
+// CHECK: vector.transfer_read %[[FLAT_SRC]]{{.*}} : memref<128xf32, 26>, vector<64xf32>
+// CHECK-NEXT: ascvf2.reduce_block <sum> %{{.+}} : vector<64xf32> to vector<8xf32>
+// CHECK-NEXT: ascvf2.reduce_pair <sum> %{{.+}} : vector<8xf32> to vector<4xf32>
+// CHECK-NEXT: ascvf2.reduce_pair <sum> %{{.+}} : vector<4xf32> to vector<2xf32>
+// CHECK-NEXT: vector.transfer_write %{{.+}}, %[[FLAT_DST]][%arg1] {in_bounds = [true]} : vector<2xf32>, memref<4xf32, 26>
+// CHECK-NEXT: }
+// CHECK-NEXT: ascvf2.to_tensor %[[DST]]
+func.func @reg_reduce_rows32(%arg0: tensor<4x32xf32, #asctile.local<UB>>) -> tensor<4x1xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %0 = asctile.reduce <sum> %arg0 {dims = [1 : i32]} : tensor<4x32xf32, #asctile.local<UB>>, tensor<4x1xf32, #asctile.local<UB>>
+  return %0 : tensor<4x1xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @reg_reduce_rows16_dropped(%arg0: tensor<8x16xf32, #asctile.local<UB>>) -> tensor<8xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: affine.for %arg1 = 0 to 8 step 4 {
+// CHECK: vector.transfer_read {{.*}} : memref<128xf32, 26>, vector<64xf32>
+// CHECK-NEXT: ascvf2.reduce_block <sum> %{{.+}} : vector<64xf32> to vector<8xf32>
+// CHECK-NEXT: ascvf2.reduce_pair <sum> %{{.+}} : vector<8xf32> to vector<4xf32>
+// CHECK-NEXT: vector.transfer_write %{{.+}}, %{{.+}}[%arg1] {in_bounds = [true]} : vector<4xf32>, memref<8xf32, 26>
+func.func @reg_reduce_rows16_dropped(%arg0: tensor<8x16xf32, #asctile.local<UB>>) -> tensor<8xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %0 = asctile.reduce <sum> %arg0 {dims = [1 : i32]} : tensor<8x16xf32, #asctile.local<UB>>, tensor<8xf32, #asctile.local<UB>>
+  return %0 : tensor<8xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @reg_reduce_rows4_no_data_block(%arg0: tensor<16x4xf32, #asctile.local<UB>>) -> tensor<16xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK-NOT: ascvf2.reduce_block
+// CHECK: affine.for %arg1 = 0 to 16 step 16 {
+// CHECK: vector.transfer_read {{.*}} : memref<64xf32, 26>, vector<64xf32>
+// CHECK-NEXT: ascvf2.reduce_pair <sum> %{{.+}} : vector<64xf32> to vector<32xf32>
+// CHECK-NEXT: ascvf2.reduce_pair <sum> %{{.+}} : vector<32xf32> to vector<16xf32>
+// CHECK-NEXT: vector.transfer_write %{{.+}}, %{{.+}}[%arg1] {in_bounds = [true]} : vector<16xf32>, memref<16xf32, 26>
+func.func @reg_reduce_rows4_no_data_block(%arg0: tensor<16x4xf32, #asctile.local<UB>>) -> tensor<16xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %0 = asctile.reduce <sum> %arg0 {dims = [1 : i32]} : tensor<16x4xf32, #asctile.local<UB>>, tensor<16xf32, #asctile.local<UB>>
+  return %0 : tensor<16xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @reg_reduce_masked_tail(%arg0: tensor<3x32xf32, #asctile.local<UB>>) -> tensor<3xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK: affine.for %arg1 = 0 to 3 step 2 {
+// CHECK: %[[READ_LANES:.*]] = arith.minsi
+// CHECK-NEXT: %[[READ_MASK:.*]] = vector.create_mask %[[READ_LANES]] : vector<64xi1>
+// CHECK-NEXT: %[[WRITE_LANES:.*]] = arith.minsi
+// CHECK-NEXT: %[[WRITE_MASK:.*]] = vector.create_mask %[[WRITE_LANES]] : vector<2xi1>
+// CHECK-NEXT: vector.transfer_read {{.*}}, %[[READ_MASK]]
+// CHECK-NEXT: ascvf2.reduce_block <sum>
+// CHECK-NEXT: ascvf2.reduce_pair <sum>
+// CHECK-NEXT: ascvf2.reduce_pair <sum>
+// CHECK-NEXT: vector.transfer_write %{{.+}}, %{{.+}}[%arg1], %[[WRITE_MASK]]
+func.func @reg_reduce_masked_tail(%arg0: tensor<3x32xf32, #asctile.local<UB>>) -> tensor<3xf32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %0 = asctile.reduce <sum> %arg0 {dims = [1 : i32]} : tensor<3x32xf32, #asctile.local<UB>>, tensor<3xf32, #asctile.local<UB>>
+  return %0 : tensor<3xf32, #asctile.local<UB>>
 }
 
 }

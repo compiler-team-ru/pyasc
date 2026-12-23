@@ -11,6 +11,7 @@
 #include "asctile/Dialect/AscVF2/IR/AscVF2.h"
 
 #include "ascir/Dialect/Asc/IR/Asc.h"
+#include "ascir/Dialect/Asc/Utils/Constants.h"
 #include "ascir/Dialect/Asc/Utils/Utils.h"
 #include "ascir/Dialect/EmitAsc/IR/EmitAsc.h"
 #include "ascir/Dialect/Utils/CVGroupCanonicalization.h"
@@ -307,6 +308,44 @@ LogicalResult ReduceOp::verify()
     if (getKind() != asctile::ReduceKind::Sum && getKind() != asctile::ReduceKind::Max &&
         getKind() != asctile::ReduceKind::Min)
         return emitOpError("only sum, max, and min reductions are supported");
+    return success();
+}
+
+LogicalResult ReduceBlockOp::verify()
+{
+    if (getKind() != asctile::ReduceKind::Sum && getKind() != asctile::ReduceKind::Max &&
+        getKind() != asctile::ReduceKind::Min)
+        return emitOpError("only sum, max, and min reductions are supported");
+    auto inputType = dyn_cast<VectorType>(getInput().getType());
+    auto resultType = dyn_cast<VectorType>(getResult().getType());
+    if (inputType.getRank() != 1 || resultType.getRank() != 1)
+        return emitOpError("only rank-one vectors are supported");
+    Type elementType = inputType.getElementType();
+    if (!elementType.isIntOrFloat() || elementType.getIntOrFloatBitWidth() % CHAR_BIT != 0)
+        return emitOpError("element size must be a whole number of bytes");
+    unsigned elementSize = elementType.getIntOrFloatBitWidth() / CHAR_BIT;
+    if (ascendc::ubBlockSize % elementSize != 0)
+        return emitOpError("element size must divide the 32-byte data block");
+    int64_t blockLength = ascendc::ubBlockSize / elementSize;
+    int64_t inputLength = inputType.getDimSize(0);
+    if (inputLength % blockLength != 0)
+        return emitOpError("input length must be a multiple of the data block length");
+    if (resultType.getDimSize(0) != inputLength / blockLength)
+        return emitOpError("result length must be the input length divided by the data block length");
+    return success();
+}
+
+LogicalResult ReducePairOp::verify()
+{
+    if (getKind() != asctile::ReduceKind::Sum)
+        return emitOpError("only sum reductions are supported");
+    auto inputType = dyn_cast<VectorType>(getInput().getType());
+    auto resultType = dyn_cast<VectorType>(getResult().getType());
+    int64_t inputLength = inputType.getDimSize(0);
+    if (inputLength % 2 != 0)
+        return emitOpError("input length must be even");
+    if (resultType.getDimSize(0) != inputLength / 2)
+        return emitOpError("result length must be half of the input length");
     return success();
 }
 

@@ -74,10 +74,11 @@ LogicalResult printOperation(CodeEmitter&, ascendc::NoOp) { return success(); }
 using PrintableOpTypes = std::tuple<
     // Common register API operations
     ascendc::CreateMaskOp, ascendc::ReduceMaxRegOp, ascendc::ReduceMinRegOp, ascendc::ReduceSumRegOp,
-    ascendc::DuplicateRegOp, ascendc::DataCopyStoreOp, ascendc::DataCopyLoadOp, ascendc::StoreMaskAlignOp,
-    ascendc::LoadMaskAlignOp, ascendc::UpdateMaskOp, ascendc::MaskGenWithRegTensorOp, ascendc::RegTensorOp,
-    ascendc::LocalMemBarOp, ascendc::CompareScalarRegOp, ascendc::CompareRegOp, ascendc::DuplicateScalarRegOp,
-    ascendc::SelectRegOp, ascendc::CastRegOp,
+    ascendc::ReduceSumWithDataBlockRegOp, ascendc::ReduceMaxWithDataBlockRegOp, ascendc::ReduceMinWithDataBlockRegOp,
+    ascendc::PairReduceSumRegOp, ascendc::DuplicateRegOp, ascendc::DataCopyStoreOp, ascendc::DataCopyLoadOp,
+    ascendc::StoreMaskAlignOp, ascendc::LoadMaskAlignOp, ascendc::UpdateMaskOp, ascendc::MaskGenWithRegTensorOp,
+    ascendc::RegTensorOp, ascendc::LocalMemBarOp, ascendc::CompareScalarRegOp, ascendc::CompareRegOp,
+    ascendc::DuplicateScalarRegOp, ascendc::SelectRegOp, ascendc::CastRegOp,
     // Binary register API operations
     ascendc::AddRegOp, ascendc::AndRegOp, ascendc::DivRegOp, ascendc::FusedAbsSubRegOp, ascendc::FusedExpSubRegOp,
     ascendc::FusedMulDstAddRegOp, ascendc::SubRegOp, ascendc::MaxRegOp, ascendc::MinRegOp, ascendc::MulRegOp,
