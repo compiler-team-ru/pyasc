@@ -11,6 +11,7 @@
 #include "asctile/Dialect/AscTile/IR/AscTile.h"
 #include "asctile/Dialect/AscTile/Utils/Attributes.h"
 
+#include "ascir/Dialect/Asc/IR/Asc.h"
 #include "ascir/Dialect/Asc/Utils/Constants.h"
 #include "ascir/Dialect/Utils/CVGroupCanonicalization.h"
 #include "ascir/Dialect/Utils/Utils.h"
@@ -82,7 +83,7 @@ LogicalResult verifyDataAlignment(Operation* op, LocalTensorType type)
 {
     if (type.getRank() < 2)
         return success();
-    auto itemSize = type.getElementTypeBitWidth() / CHAR_BIT;
+    auto itemSize = ascendc::getTypeSize(type.getElementType());
     if (itemSize < 1)
         return success();
     if (type.getShape().back() % (ascendc::ubBlockSize / itemSize) != 0)
@@ -135,6 +136,17 @@ OpFoldResult BroadcastOp::fold([[maybe_unused]] FoldAdaptor adaptor)
     if (!matchPattern(getOperand(), m_Constant(&attr)))
         return {};
     return SplatElementsAttr::get(getType(), attr.getSplatValue<Attribute>());
+}
+
+//===----------------------------------------------------------------------===//
+// BitcastOp
+//===----------------------------------------------------------------------===//
+
+OpFoldResult BitcastOp::fold(FoldAdaptor) { return foldCastLike(*this); }
+
+LogicalResult BitcastOp::canonicalize(BitcastOp op, PatternRewriter& rewriter)
+{
+    return ascir::eraseUnusedOp(op, rewriter);
 }
 
 //===----------------------------------------------------------------------===//
@@ -214,9 +226,6 @@ LogicalResult CopyScaleOp::canonicalize(CopyScaleOp op, PatternRewriter& rewrite
 
 LogicalResult CopyScaleOp::verify()
 {
-    auto distrib = getDistrib();
-    if (!distrib)
-        return success();
     TensorLocation srcLoc = getBase().getType().getLoc();
     TensorLocation scaleLoc = getScale().getType().getLoc();
     TensorLocation dstLoc = getType().getLoc();
@@ -326,6 +335,31 @@ bool CastOp::areCastCompatible(TypeRange inputs, TypeRange outputs)
 }
 
 OpFoldResult CastOp::fold(FoldAdaptor) { return foldCastLike(*this, false); }
+
+//===----------------------------------------------------------------------===//
+// CastPackedOp
+//===----------------------------------------------------------------------===//
+
+bool CastPackedOp::areCastCompatible(TypeRange inputs, TypeRange outputs)
+{
+    if (inputs.size() != 1 || outputs.size() != 1)
+        return false;
+    auto inType = dyn_cast<LocalTensorType>(inputs.front());
+    auto outType = dyn_cast<LocalTensorType>(outputs.front());
+    if (!inType || !outType)
+        return false;
+    SmallVector<int64_t> resultShape{outType.getShape().begin(), outType.getShape().end()};
+    SmallVector<int64_t> targetShape{inType.getShape().begin(), inType.getShape().end()};
+    if (ascendc::isFloat4Type(inType.getElementType()) && isa<BFloat16Type>(outType.getElementType())) {
+        targetShape.back() *= 2;
+        return resultShape == targetShape;
+    }
+    if (ascendc::isFloat4Type(outType.getElementType()) && isa<BFloat16Type>(inType.getElementType())) {
+        targetShape.back() = static_cast<int64_t>(llvm::alignTo(static_cast<uint64_t>(targetShape.back()), 2) / 2);
+        return resultShape == targetShape;
+    }
+    return false;
+}
 
 //===----------------------------------------------------------------------===//
 // ReshapeOp

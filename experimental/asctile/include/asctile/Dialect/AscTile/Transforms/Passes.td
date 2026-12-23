@@ -450,17 +450,17 @@ def PropagateBufferLoc : Pass<"asctile-propagate-buffer-loc", "func::FuncOp"> {
   }];
 }
 
-def ReplaceFp8Ops : Pass<"asctile-replace-fp8-ops", "func::FuncOp"> {
-    let summary = "Replace tile operations with fp8e8m0, fp8e2m5, fp8e4m3 to int8 when possible";
-    let constructor = "mlir::asctile::createReplaceFp8OpsPass()";
-    let dependentDialects = ["asctile::AscTileDialect", "emitasc::EmitAscDialect"];
+def ReplaceTinyFloatsWithI8 : Pass<"asctile-replace-tiny-floats-with-i8", "func::FuncOp"> {
+    let summary = "Replace tile operations with fp8e8m0, fp8e2m5, fp8e4m3, fp4e2m1, fp4e1m2 types to int8 when possible";
+    let constructor = "mlir::asctile::createReplaceTinyFloatsWithI8Pass()";
+    let dependentDialects = ["asctile::AscTileDialect", "ascbuf::AscBufDialect", "memref::MemRefDialect"];
     let description = [{
-      Replace operation used `float8_e5m2` or `float8_e4m3fn` types by same with int8.
-      Inserts casting operations before to change operands to int8 and changes results back
+      Replaces operations using `float8_e5m2`, `float8_e4m3fn`, `float8_e8m0fn`, `float4_e2m1fn_x2`, `float4_e1m2fn_x2` types
+      by int8. Inserts casting operations before to change operands to int8 and changes results back
       to original type.
-      Use `arith::BitcastOp` to change tensor or scalar operands.
-      Following operations are modified: `asctile.LoadOp`,
-      `asctile.StoreOp`, `asctile.TransposeOp`, `asctile::BroadcastOp`, `arith::ConstantOp`
+      Use `asctile::BitcastOp` to change tensors, use `ascbuf.BitcastOp` to change memref
+      Following operations are modified: `asctile.LoadOp`, `asctile.StoreOp`, `asctile.TransposeOp`,
+      `asctile::BroadcastOp`, `arith::ConstantOp`, `asctile::TensorOp`
       Example:
       ```
       ///Before:

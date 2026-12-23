@@ -138,7 +138,7 @@ struct ConvertCmpI : public ConvertCmpBase<ConvertCmpI, arith::CmpIOp> {
         auto srcType = cast<ShapedType>(src0.getType());
         if (ascendc::isTargetArchC310(op))
             return std::pair(src0, src1);
-        unsigned bitWidth = srcType.getElementTypeBitWidth();
+        unsigned bitWidth = ascendc::getTypeSize(srcType.getElementType()) * CHAR_BIT;
         if (bitWidth != 16 && bitWidth != 32)
             return op.emitOpError("can only be lowered with i16 or i32 tensor operands");
         auto castToType = bitWidth == 16 ? rewriter.getF16Type() : rewriter.getF32Type();

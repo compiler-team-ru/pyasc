@@ -204,6 +204,9 @@ from .core.dtype import (
     double,
     float8_e4m3fn,
     float8_e5m2,
+    float8_e8m0fnu,
+    float4_e2m1fn_x2,
+    float4_e1m2fn_x2,
 )
 from .core.enums import (
     AippInputFormat,

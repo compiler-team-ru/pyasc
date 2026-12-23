@@ -40,7 +40,7 @@ std::unique_ptr<Pass> createPrepareCVStrategyPass();
 std::unique_ptr<Pass> createPromotePureOpsPass();
 std::unique_ptr<Pass> createPropagateBufferLocPass();
 std::unique_ptr<Pass> createReorderScheduledOpsPass();
-std::unique_ptr<Pass> createReplaceFp8OpsPass();
+std::unique_ptr<Pass> createReplaceTinyFloatsWithI8Pass();
 std::unique_ptr<Pass> createResolveAutoLocationPass();
 std::unique_ptr<Pass> createScheduleOOOExecutionPass(const std::shared_ptr<ScheduleSolver>& solver = nullptr);
 std::unique_ptr<Pass> createSplitCubeLoadPass();

@@ -42,8 +42,6 @@ struct ReplaceBindScale : public OpRewritePattern<asctile::BindScaleOp> {
         auto loadScaleOp = op.getScale().getDefiningOp<asctile::CopyOp>();
         if (!loadScaleOp)
             return failure();
-        if (loadBaseOp.getDistrib() != loadScaleOp.getDistrib())
-            return op.emitError("base and scale distrib modes not match");
         if (loadScaleOp->hasAttrOfType<UnitAttr>(asctile::attr::transposeAL0) ||
             loadScaleOp->hasAttrOfType<UnitAttr>(asctile::attr::transposeAL1)) {
             return op.emitError("Transposing scale in L0 not supported");
@@ -63,7 +61,7 @@ struct ReplaceBindScale : public OpRewritePattern<asctile::BindScaleOp> {
         rewriter.setInsertionPoint(baseLast ? loadBaseOp : loadScaleOp);
         auto newOp = rewriter.create<asctile::CopyScaleOp>(
             op->getLoc(), loadBaseOp.getResult().getType(), loadBaseOp.getBase(), ValueRange{loadBaseOp.getOffsets()},
-            loadScaleOp.getBase(), ValueRange{loadScaleOp.getOffsets()}, loadBaseOp.getDistribAttr());
+            loadScaleOp.getBase(), ValueRange{loadScaleOp.getOffsets()});
         rewriter.replaceOp(op, newOp);
         return success();
     }

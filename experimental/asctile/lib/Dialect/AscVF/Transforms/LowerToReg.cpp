@@ -443,7 +443,7 @@ struct ConvertCompareScalar : public ConvertOp<ascendc::CompareScalarL2Op> {
             adaptor.create<ascendc::DuplicateScalarRegOp>(tmpReg, scalarVal);
         }
         adaptor.create<ascendc::CompareRegOp>(dstReg, srcReg, tmpReg, updateMask, op.getCmpMode());
-        auto sizeOfElem = consts.index(vfInfo.elemType.getIntOrFloatBitWidth() / CHAR_BIT);
+        auto sizeOfElem = consts.index(ascendc::getTypeSize(vfInfo.elemType));
         auto maskElemCount = adaptor.create<arith::DivSIOp>(vfInfo.vecLen, sizeOfElem);
         auto dstStrideBytes = adaptor.create<arith::DivSIOp>(maskElemCount, consts.index(CHAR_BIT));
         auto dstStrideInElemType = adaptor.create<arith::DivSIOp>(dstStrideBytes, sizeOfElem);

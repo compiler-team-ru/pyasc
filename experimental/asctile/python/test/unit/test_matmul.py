@@ -10,6 +10,7 @@ import operator
 
 from asc.experimental import asctile
 import pytest
+from asc.runtime.jit import MockTensor
 
 from .helpers import all_dtypes
 
@@ -87,25 +88,27 @@ def test_matmul_acc_invalid_accumulator_rank(jit_test, zero_tile):
 def test_bind_scale(jit_test, mock_launch, zero_tile, dtype):
 
     @jit_test
-    def kernel():
+    def kernel(ptr: asctile.GlobalAddress):
+        y_gm = asctile.global_tensor(ptr, [64, 4])
         x = zero_tile([64, 128], dtype, asctile.TensorLocation.L0A)
-        scale = zero_tile([64, 4], asctile.int8, asctile.TensorLocation.L0A)
+        scale = asctile.copy_in(y_gm, [0, 0], [64, 4], asctile.TensorLocation.L0A)
         asctile.bind_scale(x, scale)
 
-    kernel[1]()
+    kernel[1](MockTensor(asctile.float8_e8m0fnu))
     assert mock_launch.call_count == 1
 
 
 def test_bind_scale_invalid_scale_shape(jit_test, zero_tile):
 
     @jit_test
-    def kernel():
+    def kernel(ptr: asctile.GlobalAddress):
+        y_gm = asctile.global_tensor(ptr, [1, 64, 4])
         x = zero_tile([64, 128], asctile.float8_e5m2, asctile.TensorLocation.L0A)
-        scale = zero_tile([1, 64, 4], asctile.int8, asctile.TensorLocation.L0A)
+        scale = asctile.copy_in(y_gm, [0, 0, 0], [1, 64, 4], asctile.TensorLocation.L0A)
         asctile.bind_scale(x, scale)
 
     with pytest.raises(RuntimeError, match="scale.*2D"):
-        kernel[1]()
+        kernel[1](MockTensor(asctile.float8_e8m0fnu))
 
 
 @pytest.mark.parametrize("dtype", invalid_dtypes)

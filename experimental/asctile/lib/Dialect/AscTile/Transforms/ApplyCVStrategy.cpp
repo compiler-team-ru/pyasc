@@ -179,6 +179,20 @@ struct SplitStore : OpConversionPattern<StoreOp> {
     }
 };
 
+struct SplitCastPacked : OpConversionPattern<CastPackedOp> {
+    using OpConversionPattern::OpConversionPattern;
+
+    LogicalResult matchAndRewrite(
+        CastPackedOp op, CastPackedOp::Adaptor, ConversionPatternRewriter& rewriter) const override
+    {
+        auto [split, resultShape] = getSplitInfo(op);
+        auto operandShape = getOperandSplitShape(op.getIn(), split.getValue(), resultShape);
+        auto operand = splitTensor(rewriter.getRemappedValue(op.getIn()), split.getValue(), operandShape, rewriter);
+        rewriter.replaceOpWithNewOp<CastPackedOp>(op, op.getType().clone(resultShape), operand, op.getRoundMode());
+        return success();
+    }
+};
+
 struct SplitElementwise : OpTraitConversionPattern<OpTrait::Elementwise> {
     using OpTraitConversionPattern::OpTraitConversionPattern;
 
@@ -327,8 +341,8 @@ struct ApplyCVStrategyPass : public asctile::impl::ApplyCVStrategyBase<ApplyCVSt
         RewritePatternSet patterns(context);
         patterns.add<
             SplitCopy, SplitStore, SplitElementwise, SplitReduce, SplitReshape, SplitBroadcast, SplitFor,
-            InlineCVStrategy, ConvertOperands<DumpTensorOp>, ConvertOperands<InlineOp>, ConvertOperands<YieldOp>,
-            ConvertOperands<scf::YieldOp>>(context);
+            SplitCastPacked, InlineCVStrategy, ConvertOperands<DumpTensorOp>, ConvertOperands<InlineOp>,
+            ConvertOperands<YieldOp>, ConvertOperands<scf::YieldOp>>(context);
         DenseSet<Operation*> unlegalizedOps;
         ConversionConfig config;
         config.unlegalizedOps = &unlegalizedOps;

@@ -92,7 +92,7 @@ void materialize(emitasc::VecScopeOp vecScopeOp, Type groupType)
                 builder.create<ascendc::LoadUnAlignOp>(builder.getUnknownLoc(), selReg, ureg, dstAddrWithOffset);
                 builder.create<ascendc::MaskGenWithRegTensorOp>(
                     builder.getUnknownLoc(), maskReg, selReg,
-                    builder.getIntegerType(groupType.getIntOrFloatBitWidth(), false));
+                    builder.getIntegerType(ascendc::getTypeSize(groupType) * CHAR_BIT, false));
             } else {
                 bool process = false;
                 auto elemType = cast<ascendc::RegTensorType>(load.getDstReg().getType()).getElementType();
@@ -149,19 +149,14 @@ void materialize(emitasc::VecScopeOp vecScopeOp, Type groupType)
                         builder.getUnknownLoc(), resultType, dstAddr, IntegerAttr{}, offset);
                     auto ureg = builder.create<ascendc::UnalignRegOp>(
                         builder.getUnknownLoc(), ascendc::UnalignRegType::get(store.getContext()));
-                    Type intType;
-                    if (groupType.getIntOrFloatBitWidth() == 32) {
-                        intType = builder.getIntegerType(32, false);
-                    } else {
-                        intType = builder.getIntegerType(16, false);
-                    }
+                    size_t sizeOfType = ascendc::getTypeSize(groupType);
+                    Type intType = builder.getIntegerType(sizeOfType * CHAR_BIT, false);
                     auto castedOffset = builder.create<emitasc::ReinterpretCastOp>(
                         builder.getUnknownLoc(),
                         MemRefType::get(shape, intType, {}, static_cast<int>(ascendc::AddressSpace::ubuf)),
                         dstAddrWithOffset);
                     builder.create<ascendc::StoreUnAlignOp>(
                         builder.getUnknownLoc(), castedOffset, store.getSrcReg(), ureg);
-                    auto sizeOfType = groupType.getIntOrFloatBitWidth() / 8;
                     auto maskElemCount = 256 / sizeOfType;
                     auto sizeInUi8 = maskElemCount / 8;
                     auto step = sizeInUi8;

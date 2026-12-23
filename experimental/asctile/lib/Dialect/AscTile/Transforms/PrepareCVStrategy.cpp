@@ -13,6 +13,8 @@
 #include "asctile/Dialect/AscTile/Utils/Attributes.h"
 #include "asctile/Dialect/AscTile/Utils/Utils.h"
 
+#include "ascir/Dialect/Asc/IR/Asc.h"
+
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/Builders.h"
@@ -188,6 +190,27 @@ class CVStrategyModel {
         shape.append(state.shape.begin(), state.shape.end());
         return success();
     }
+    LogicalResult getCastPackedOuput(const SplitState& state, CastPackedOp op, SplitOutput& output)
+    {
+        auto elType = op.getIn().getType().getElementType();
+        auto resType = op.getResult().getType().getElementType();
+        if (isa<BFloat16Type>(resType) && ascendc::isFloat4Type(elType)) {
+            SplitShape expectedShape = state.shape;
+            expectedShape.back() *= 2;
+            output.shape = expectedShape;
+        } else if (isa<BFloat16Type>(elType) && ascendc::isFloat4Type(resType)) {
+            SplitShape expectedShape = state.shape;
+            if (expectedShape.back() % 2 != 0 && state.axis == expectedShape.back() - 1) {
+                return op.emitOpError("last dimension should be multiple of 2");
+            }
+            expectedShape.back() /= 2;
+            output.shape = expectedShape;
+        } else {
+            return op.emitError("unsupported type");
+        }
+        output.axis = state.axis;
+        return success();
+    }
 
     LogicalResult getReduceOutput(const SplitState& state, ReduceOp op, SplitOutput& output)
     {
@@ -326,6 +349,8 @@ class CVStrategyModel {
             output.axis = state.axis;
             return getElementwiseOutputShape(state, op, output.shape);
         }
+        if (auto castOp = dyn_cast<CastPackedOp>(op))
+            return getCastPackedOuput(state, castOp, output);
         if (auto reduceOp = dyn_cast<ReduceOp>(op))
             return getReduceOutput(state, reduceOp, output);
         if (auto reshapeOp = dyn_cast<ReshapeOp>(op))

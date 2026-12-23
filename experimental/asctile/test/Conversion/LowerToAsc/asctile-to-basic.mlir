@@ -52,13 +52,27 @@ func.func @lower_fused_abs_sub(%arg0: tensor<777xf16, #asctile.local<UB>>, %arg1
 // CHECK-NEXT:  %1 = builtin.unrealized_conversion_cast %arg0 : tensor<8x16xf32, #asctile.local<L0A>> to !ascendc.local_tensor<8x16xf32>
 // CHECK-NEXT:  %2 = ascendc.local_tensor_auto co1() : <8x8xf32>
 // CHECK-NEXT:  %3 = builtin.unrealized_conversion_cast %2 : !ascendc.local_tensor<8x8xf32> to tensor<8x8xf32, #asctile.local<L0C>>
-// CHECK-NEXT:  %4 = emitasc.init_struct !ascendc.mmad_params("m" = %c8_i32 : i32, "n" = %c8_i32 : i32, "k" = %c16_i32 : i32)
+// CHECK-NEXT:  %4 = emitasc.init_struct !ascendc.mmad_params("m" = %c8_i32 : i32, "n" = %c8_i32 : i32, "k" = %c16_i32 : i32, "cmatrixInitVal" = %true : i1, "cmatrixSource" = %false : i1)
 // CHECK-NEXT:  ascendc.mmad %2, %1, %0, %4 : !ascendc.local_tensor<8x8xf32>, !ascendc.local_tensor<8x16xf32>, !ascendc.local_tensor<16x8xf32>, !ascendc.mmad_params
 // CHECK-NEXT:  return %3 : tensor<8x8xf32, #asctile.local<L0C>>
 // CHECK-NEXT:}
 func.func @lower_matmul(%arg0: tensor<8x16xf32, #asctile.local<L0A>>, %arg1: tensor<16x8xf32, #asctile.local<L0B>>) -> tensor<8x8xf32, #asctile.local<L0C>> {
   %0 = asctile.matmul %arg0, %arg1 : tensor<8x16xf32, #asctile.local<L0A>>, tensor<16x8xf32, #asctile.local<L0B>> -> tensor<8x8xf32, #asctile.local<L0C>>
   return %0 : tensor<8x8xf32, #asctile.local<L0C>>
+}
+
+// CHECK-LABEL:  func.func @lower_matmul_fp4(%arg0: tensor<64x32x!ascendc.f4E2M1x2, #asctile.local<L0A>>, %arg1: tensor<64x32x!ascendc.f4E2M1x2, #asctile.local<L0B>>) -> tensor<64x64xf32, #asctile.local<L0C>> {
+// CHECK:         %c64_i32 = arith.constant 64 : i32
+// CHECK-NEXT:    %0 = builtin.unrealized_conversion_cast %arg1 : tensor<64x32x!ascendc.f4E2M1x2, #asctile.local<L0B>> to !ascendc.local_tensor<64x32x!ascendc.f4E2M1x2>
+// CHECK-NEXT:    %1 = builtin.unrealized_conversion_cast %arg0 : tensor<64x32x!ascendc.f4E2M1x2, #asctile.local<L0A>> to !ascendc.local_tensor<64x32x!ascendc.f4E2M1x2>
+// CHECK-NEXT:    %2 = ascendc.local_tensor_auto co1() : <64x64xf32>
+// CHECK-NEXT:    %3 = builtin.unrealized_conversion_cast %2 : !ascendc.local_tensor<64x64xf32> to tensor<64x64xf32, #asctile.local<L0C>>
+// CHECK-NEXT:    %4 = emitasc.init_struct !ascendc.mmad_params("m" = %c64_i32 : i32, "n" = %c64_i32 : i32, "k" = %c64_i32 : i32, "cmatrixInitVal" = %true : i1, "cmatrixSource" = %false : i1)
+// CHECK-NEXT:    ascendc.mmad %2, %1, %0, %4 : !ascendc.local_tensor<64x64xf32>, !ascendc.local_tensor<64x32x!ascendc.f4E2M1x2>, !ascendc.local_tensor<64x32x!ascendc.f4E2M1x2>, !ascendc.mmad_params
+// CHECK-NEXT:    return %3 : tensor<64x64xf32, #asctile.local<L0C>>
+func.func @lower_matmul_fp4(%arg0: tensor<64x32x!ascendc.f4E2M1x2, #asctile.local<L0A>>, %arg1: tensor<64x32x!ascendc.f4E2M1x2, #asctile.local<L0B>>) -> tensor<64x64xf32, #asctile.local<L0C>> {
+    %0 = asctile.matmul %arg0, %arg1 {asctile.mmad_scale}: tensor<64x32x!ascendc.f4E2M1x2, #asctile.local<L0A>>, tensor<64x32x!ascendc.f4E2M1x2, #asctile.local<L0B>> -> tensor<64x64xf32, #asctile.local<L0C>>
+    return %0 : tensor<64x64xf32, #asctile.local<L0C>>
 }
 
 // CHECK-LABEL: func.func @lower_matmul_bias(%arg0: tensor<8x16xf32, #asctile.local<L0A>>, %arg1: tensor<16x8xf32, #asctile.local<L0B>>, %arg2: tensor<8xf32, #asctile.local<BT>>) -> tensor<8x8xf32, #asctile.local<L0C>> {
@@ -83,7 +97,7 @@ func.func @lower_matmul_bias(%arg0: tensor<8x16xf32, #asctile.local<L0A>>, %arg1
 // CHECK-NEXT:  %3 = builtin.unrealized_conversion_cast %2 : !ascendc.local_tensor<8x8xf32> to tensor<8x8xf32, #asctile.local<L0C>>
 // CHECK-NEXT:  ascendc.set_hf32_mode %true : i1
 // CHECK-NEXT:  ascendc.set_hf32_trans_mode %true : i1
-// CHECK-NEXT:  %4 = emitasc.init_struct !ascendc.mmad_params("m" = %c8_i32 : i32, "n" = %c8_i32 : i32, "k" = %c16_i32 : i32)
+// CHECK-NEXT:  %4 = emitasc.init_struct !ascendc.mmad_params("m" = %c8_i32 : i32, "n" = %c8_i32 : i32, "k" = %c16_i32 : i32, "cmatrixInitVal" = %true : i1, "cmatrixSource" = %false : i1)
 // CHECK-NEXT:  ascendc.mmad %2, %1, %0, %4 : !ascendc.local_tensor<8x8xf32>, !ascendc.local_tensor<8x16xf32>, !ascendc.local_tensor<16x8xf32>, !ascendc.mmad_params
 // CHECK-NEXT:  ascendc.set_hf32_mode %false : i1
 // CHECK-NEXT:  return %3 : tensor<8x8xf32, #asctile.local<L0C>>
@@ -318,6 +332,28 @@ func.func @lower_cast_round_odd(%arg0: tensor<32xf32, #asctile.local<UB>>) -> te
   return %0 : tensor<32xf16, #asctile.local<UB>>
 }
 
+//CHECK-LABEL:  func.func @cast_packed_fp4_bf16(%arg0: tensor<128xbf16, #asctile.local<UB>>) -> tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>> {
+//CHECK:         %0 = builtin.unrealized_conversion_cast %arg0 : tensor<128xbf16, #asctile.local<UB>> to !ascendc.local_tensor<128xbf16>
+//CHECK-NEXT:    %1 = ascendc.local_tensor_auto veccalc() : <64x!ascendc.f4E2M1x2>
+//CHECK-NEXT:    %2 = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<64x!ascendc.f4E2M1x2> to tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>>
+//CHECK-NEXT:    ascendc.cast_l2 %1, %0, %c128_i64 {roundMode = 5 : i32} : !ascendc.local_tensor<64x!ascendc.f4E2M1x2>, !ascendc.local_tensor<128xbf16>, i64
+//CHECK-NEXT:    return %2 : tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>>
+func.func @cast_packed_fp4_bf16(%arg0: tensor<128xbf16, #asctile.local<UB>>) -> tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>> {
+  %0 = asctile.cast_packed <default> %arg0 : tensor<128xbf16, #asctile.local<UB>> to tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>>
+  return %0 : tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>>
+}
+
+//CHECK-LABEL:  func.func @cast_packed_bf16_fp4(%arg0: tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>>) -> tensor<128xbf16, #asctile.local<UB>> {
+//CHECK:         %0 = builtin.unrealized_conversion_cast %arg0 : tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>> to !ascendc.local_tensor<64x!ascendc.f4E2M1x2>
+//CHECK-NEXT:    %1 = ascendc.local_tensor_auto veccalc() : <128xbf16>
+//CHECK-NEXT:    %2 = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<128xbf16> to tensor<128xbf16, #asctile.local<UB>>
+//CHECK-NEXT:    ascendc.cast_l2 %1, %0, %c128_i64 {roundMode = 0 : i32} : !ascendc.local_tensor<128xbf16>, !ascendc.local_tensor<64x!ascendc.f4E2M1x2>, i64
+//CHECK-NEXT:    return %2 : tensor<128xbf16, #asctile.local<UB>>
+func.func @cast_packed_bf16_fp4(%arg0: tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>>) -> tensor<128xbf16, #asctile.local<UB>> {
+  %0 = asctile.cast_packed <default> %arg0 : tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>> to tensor<128xbf16, #asctile.local<UB>>
+  return %0 : tensor<128xbf16, #asctile.local<UB>>
+}
+
 // CHECK-LABEL: func.func @lower_transpose_ub(%arg0: tensor<16x32xf32, #asctile.local<UB>>) -> tensor<32x16xf32, #asctile.local<UB>> {
 // CHECK:       %0 = builtin.unrealized_conversion_cast %arg0 : tensor<16x32xf32, #asctile.local<UB>> to !ascendc.local_tensor<16x32xf32>
 // CHECK-NEXT:  %1 = ascendc.local_tensor_auto veccalc() : <32x16xf32>
@@ -435,6 +471,17 @@ func.func @lower_cmps_i16(%arg0: tensor<16xi16, #asctile.local<UB>>, %arg1: i16)
 func.func @lower_cmps_i32(%arg0: tensor<16xi32, #asctile.local<UB>>, %arg1: i32) -> tensor<16xi1, #asctile.local<UB>> {
   %0 = asctile.cmps "NE" %arg0, %arg1 : tensor<16xi32, #asctile.local<UB>>
   return %0 : tensor<16xi1, #asctile.local<UB>>
+}
+
+// CHECK-LABEL:  func.func @lower_bitcast_local(%arg0: tensor<32xf32, #asctile.local<UB>>) -> tensor<32xi32, #asctile.local<UB>> {
+// CHECK:         %0 = builtin.unrealized_conversion_cast %arg0 : tensor<32xf32, #asctile.local<UB>> to !ascendc.local_tensor<32xf32>
+// CHECK-NEXT:    %1 = ascendc.reinterpret_cast %0 : !ascendc.local_tensor<32xf32> to !ascendc.local_tensor<32xi32>
+// CHECK-NEXT:    %2 = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<32xi32> to tensor<32xi32, #asctile.local<UB>>
+// CHECK-NEXT:    return %2 : tensor<32xi32, #asctile.local<UB>>
+
+func.func @lower_bitcast_local(%arg1: tensor<32xf32, #asctile.local<UB>>) -> tensor<32xi32, #asctile.local<UB>> {
+  %0 = asctile.bitcast %arg1 : tensor<32xf32, #asctile.local<UB>> to tensor<32xi32, #asctile.local<UB>>
+  return %0 : tensor<32xi32, #asctile.local<UB>>
 }
 
 // -----

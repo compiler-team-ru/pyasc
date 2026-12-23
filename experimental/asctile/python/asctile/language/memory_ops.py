@@ -278,7 +278,10 @@ def copy_in(src: GlobalTensor, offsets: Iterable[RuntimeInt], shape: Optional[It
         real_shape = shape
     if real_shape is not None and pad_value is None:
         pad_value = 0
-    pad_value = _mat(pad_value if pad_value is not None else 0, src.dtype).to_ir()
+    if src.dtype in [KT.float4_e2m1fn_x2, KT.float4_e1m2fn_x2, KT.float8_e8m0fnu]:
+        pad_value = None
+    else:
+        pad_value = _mat(pad_value if pad_value is not None else 0, src.dtype).to_ir()
     real_shape = [] if real_shape is None else to_ir_list(verify_real_shape(real_shape, shape))
     handle = builder.create_asctile_LoadOp(ir_type, src.to_ir(), offsets, pad_value, real_shape)
     return cast_loc(LocalTensor(handle))

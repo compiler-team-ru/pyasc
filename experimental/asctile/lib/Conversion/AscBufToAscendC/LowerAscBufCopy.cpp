@@ -15,6 +15,7 @@
 
 #include "ascir/Dialect/Asc/Utils/Constants.h"
 #include "ascir/Dialect/Asc/Utils/Utils.h"
+#include "ascir/Dialect/EmitAsc/IR/EmitAsc.h"
 #include "ascir/Dialect/Utils/ConstantOpBuilder.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -107,6 +108,16 @@ struct ConvertCopyGMToUB : ConvertOp<ascbuf::CopyOp> {
         ascir::ConstantOpBuilder consts(rewriter);
         auto const0 = consts.i32(0);
         auto const1 = consts.i32(1);
+        if (!padValue) {
+            auto elementType = dstType.getElementType();
+            if (auto type = dyn_cast<IntegerType>(elementType)) {
+                padValue = consts.create(type, 0);
+            } else if (auto type = dyn_cast<FloatType>(elementType)) {
+                padValue = consts.create(type, 0.0);
+            } else {
+                op.emitError("Element type not supported");
+            }
+        }
         auto dtypeSize = consts.i32(ascendc::getElementTypeSize(dstType));
         Value srcLastDim = srcInfo.shape.back();
         Value dstLastDimFixed = consts.i32(dstShape.back());
@@ -203,6 +214,18 @@ struct ConvertGlobalBuffer : ConvertOp<ascbuf::GlobalBufferOp> {
     }
 };
 
+struct ConvertBitcast : ConvertOp<ascbuf::BitcastOp> {
+    using ConvertOp<ascbuf::BitcastOp>::ConvertOp;
+
+    LogicalResult matchAndRewrite(ascbuf::BitcastOp op, ConvertRewriter& rewriter) const override
+    {
+        auto targetType = typeConverter->convertType(op.getType());
+        auto input = rewriter.getRemappedValue(op.getIn());
+        rewriter.replaceOpWithNewOp<emitasc::ReinterpretCastOp>(op, targetType, input);
+        return success();
+    }
+};
+
 struct LowerAscBufCopyPass : public ascbuf::impl::LowerAscBufCopyBase<LowerAscBufCopyPass> {
     void runOnOperation() override
     {
@@ -210,13 +233,14 @@ struct LowerAscBufCopyPass : public ascbuf::impl::LowerAscBufCopyBase<LowerAscBu
         BufferTypeConverter converter;
         MLIRContext* context = &getContext();
         ConversionTarget target(*context);
-        target.addLegalDialect<ascendc::AscendCDialect, arith::ArithDialect, scf::SCFDialect>();
+        target
+            .addLegalDialect<ascendc::AscendCDialect, arith::ArithDialect, scf::SCFDialect, emitasc::EmitAscDialect>();
         target.addLegalOp<UnrealizedConversionCastOp>();
-        target.addIllegalOp<ascbuf::CopyOp, ascbuf::GlobalBufferOp>();
+        target.addIllegalOp<ascbuf::CopyOp, ascbuf::GlobalBufferOp, ascbuf::BitcastOp>();
         RewritePatternSet patterns(context);
         patterns.add<
             //
-            ConvertCopyGMToUB, ConvertGlobalBuffer
+            ConvertCopyGMToUB, ConvertGlobalBuffer, ConvertBitcast
             //
             >(converter, context);
         if (applyPartialConversion(funcOp, target, std::move(patterns)).failed())

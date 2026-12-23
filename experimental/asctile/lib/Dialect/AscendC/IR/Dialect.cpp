@@ -50,8 +50,8 @@ struct ReusableSrcModel<ascendc::CastL2Op>
         auto srcTensors = getSrcTensors(op);
         auto check = [&](OpOperand& lhs, OpOperand& rhs) {
             return llvm::is_contained(dstTensors, lhs.get()) && llvm::is_contained(srcTensors, rhs.get()) &&
-                   getElementTypeOrSelf(lhs.get()).getIntOrFloatBitWidth() <=
-                       getElementTypeOrSelf(rhs.get()).getIntOrFloatBitWidth();
+                   ascendc::getTypeSize(getElementTypeOrSelf(lhs.get())) <=
+                       ascendc::getTypeSize(getElementTypeOrSelf(rhs.get()));
         };
         return check(lhs, rhs) || check(rhs, lhs);
     }

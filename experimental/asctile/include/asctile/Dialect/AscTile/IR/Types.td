@@ -61,8 +61,9 @@ class LocalTensorOfLengthAndType<list<int> allowedLengths, list<Type> allowedTyp
   LocalTensorOf<allowedTypes>.summary # LocalTensorOfLength<allowedLengths>.summary,
   "::mlir::asctile::LocalTensorType">;
 
+def AscTile_F4 : Type<CPred<"::llvm::isa<::mlir::ascendc::Float4E2M1x2Type, ::mlir::ascendc::Float4E1M2x2Type>($_self)">, "::mlir::Type">;
 def AscTile_AnyTensor : AnyTypeOf<[GlobalTensor, LocalTensor]>;
-def AscTile_Float : AnyTypeOf<[F16, BF16, F32, F64, F8E5M2, F8E4M3FN]>;
+def AscTile_Float : AnyTypeOf<[F16, BF16, F32, F64, F8E5M2, F8E4M3FN, AscTile_F4, F8E8M0FNU]>;
 def AscTile_Int : AnyTypeOf<[I8, I16, I32, I64]>;
 def AscTile_Numeric : AnyTypeOf<[AscTile_Float, AscTile_Int]>;
 

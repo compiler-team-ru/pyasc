@@ -26,6 +26,15 @@ class AscBuf_Op<string mnemonic, list<Trait> traits = []> : Op<AscBuf_Dialect, m
 
 class BufferOp<string mnemonic, list<Trait> traits = []> : AscBuf_Op<mnemonic, traits # [BufferOpInterface]>;
 
+def BitcastOp : AscBuf_Op<"bitcast", [Pure]> {
+  let summary = "Casting memref to other type";
+  let arguments = (ins AnyTypeOf<[AnyRankedOrUnrankedMemRef]>:$in);
+  let results = (outs AnyTypeOf<[AnyRankedOrUnrankedMemRef]>:$result);
+  let assemblyFormat = [{
+    $in attr-dict `:` type($in) `to` type($result)
+  }];
+}
+
 def CopyOp : BufferOp<"copy", [AttrSizedOperandSegments, AllElementTypesMatch<["src", "dst"]>,
                       OptionalShapedMatchElemType<"dst", "padValue">]> {
   let summary = "Copy data from a source buffer to a destination buffer at provided offsets";

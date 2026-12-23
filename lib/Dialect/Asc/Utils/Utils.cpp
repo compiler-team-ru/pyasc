@@ -32,7 +32,11 @@ int64_t getTypeSize(Type type)
 {
     if (auto shaped = dyn_cast<ShapedType>(type))
         return shaped.getNumElements() * getTypeSize(shaped.getElementType());
-    return type.getIntOrFloatBitWidth() / CHAR_BIT;
+    if (isa<IntegerType, FloatType>(type))
+        return type.getIntOrFloatBitWidth() / CHAR_BIT;
+    if (isa<Float4E2M1x2Type, Float4E1M2x2Type, MxFloat8E5M2Type, MxFloat8E4M3Type>(type))
+        return 1;
+    llvm_unreachable("getTypeSize: invalid type");
 }
 
 int64_t getTypeSizeCubeBlockAlign(ShapedType type, TPosition position)
@@ -193,6 +197,8 @@ bool isWriteToAllocation(Operation* op, ascendc::LocalTensorAutoOp root)
     }
     return false;
 }
+
+bool isFloat4Type(Type type) { return isa<ascendc::Float4E2M1x2Type, ascendc::Float4E1M2x2Type>(type); }
 
 } // namespace ascendc
 } // namespace mlir

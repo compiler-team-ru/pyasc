@@ -26,7 +26,7 @@ add_mlir_dialect_library(AscTileTransforms
   PromotePureOps.cpp
   PropagateBufferLoc.cpp
   ReorderScheduledOps.cpp
-  ReplaceFp8Ops.cpp
+  ReplaceTinyFloatsWithI8.cpp
   ResolveAutoLocation.cpp
   ScheduleOOOExecution.cpp
   SplitCubeLoad.cpp

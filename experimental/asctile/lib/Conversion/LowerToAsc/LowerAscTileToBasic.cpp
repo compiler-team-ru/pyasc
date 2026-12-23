@@ -65,6 +65,8 @@ Value castTensorToMxType(ConvertRewriter& rewriter, Location loc, Value value)
         mxType = rewriter.getType<ascendc::MxFloat8E5M2Type>();
     else if (isa<Float8E4M3FNType>(type.getElementType()))
         mxType = rewriter.getType<ascendc::MxFloat8E4M3Type>();
+    else if (ascendc::isFloat4Type(type.getElementType()))
+        return value;
     else
         llvm_unreachable("Unsupported float8 type");
 
@@ -88,11 +90,13 @@ struct ConvertRelu : ConvertOp<asctile::ReluOp> {
     }
 };
 
-struct ConvertCast : ConvertOp<asctile::CastOp> {
-    using ConvertOp::ConvertOp;
-    using ConvertOp::createTensorOp;
+template <typename OpT>
+struct ConvertCast : ConvertOp<OpT> {
+    using ConvertOp<OpT>::ConvertOp;
+    using ConvertOp<OpT>::createTensorOp;
+    using ConvertOp<OpT>::calCount;
 
-    LogicalResult matchAndRewrite(asctile::CastOp op, ConvertRewriter& rewriter) const override
+    LogicalResult matchAndRewrite(OpT op, ConvertRewriter& rewriter) const override
     {
         Location loc = op.getLoc();
         Value dst = createTensorOp(rewriter, loc, op.getType());
@@ -111,21 +115,35 @@ struct ConvertCast : ConvertOp<asctile::CastOp> {
             }
             roundMode = asctile::convertRoundMode(roundModeOpt);
         }
-        rewriter.create<ascendc::CastL2Op>(loc, dst, src, roundMode, consts.i64(calCount(dst)));
+        rewriter.create<ascendc::CastL2Op>(
+            loc, dst, src, roundMode, consts.i64(std::max(calCount(src), calCount(dst))));
         rewriter.replaceOp(op, dst);
         return success();
     }
 };
 
-struct ConvertMatmul : ConvertOp<asctile::MatmulOp> {
-    using ConvertOp::ConvertOp;
-    using ConvertOp::createTensorOp;
+template <typename OpT>
+struct ConvertMatmul : ConvertOp<OpT> {
+    using ConvertOp<OpT>::ConvertOp;
+    using ConvertOp<OpT>::createTensorOp;
 
-    LogicalResult matchAndRewrite(asctile::MatmulOp op, ConvertRewriter& rewriter) const override
+    static constexpr bool isUseAccum = std::is_same_v<OpT, asctile::MatmulAccOp>;
+
+    LogicalResult matchAndRewrite(OpT op, ConvertRewriter& rewriter) const override
     {
         ascir::ConstantOpBuilder consts(rewriter);
         auto loc = op.getLoc();
-        auto dst = createTensorOp(rewriter, loc, op.getType());
+        Value dst;
+        bool hasBias = false;
+        if constexpr (isUseAccum) {
+            dst = rewriter.getRemappedValue(op.getAcc());
+            auto accTensorShape = cast<ascendc::LocalTensorType>(dst.getType()).getShape();
+            assert(accTensorShape.size() == 2 && "accumulator must be have dim = 2");
+            hasBias = op->template hasAttrOfType<UnitAttr>(asctile::attr::hasBias);
+        } else {
+            dst = createTensorOp(rewriter, loc, op.getType());
+            hasBias = static_cast<bool>(op.getBias());
+        }
         auto matrixA = rewriter.getRemappedValue(op.getMatrixA());
         auto matrixB = rewriter.getRemappedValue(op.getMatrixB());
         auto matrixATensorShape = cast<ascendc::LocalTensorType>(matrixA.getType()).getShape();
@@ -136,27 +154,38 @@ struct ConvertMatmul : ConvertOp<asctile::MatmulOp> {
             rewriter.create<ascendc::SetHF32ModeOp>(loc, consts.i1(true));
             rewriter.create<ascendc::SetHF32TransModeOp>(loc, consts.i1(true));
         }
-        auto initMmadParams = emitasc::InitStructBuilder(rewriter.getType<ascendc::MmadParamsType>())
-                                  .addField("m", consts.i32(matrixATensorShape[0]))
-                                  .addField("n", consts.i32(matrixBTensorShape[1]))
-                                  .addField("k", consts.i32(matrixBTensorShape[0]));
-        if (op->hasAttrOfType<UnitAttr>(asctile::attr::mmadScale)) {
+        auto m = matrixATensorShape[0];
+        auto n = matrixBTensorShape[1];
+        auto k = matrixBTensorShape[0];
+        if (op->template hasAttrOfType<UnitAttr>(asctile::attr::mmadScale)) {
             matrixA = castTensorToMxType(rewriter, op.getLoc(), matrixA);
             matrixB = castTensorToMxType(rewriter, op.getLoc(), matrixB);
-            if (matrixBTensorShape[0] % ascendc::scaleMxAlign != 0) {
+            if (ascendc::isFloat4Type(cast<ascendc::LocalTensorType>(matrixA.getType()).getElementType())) {
+                n = matrixBTensorShape[1] * 2;
+            }
+            if (k % ascendc::scaleMxAlign != 0) {
                 return op.emitError("Scaled matmul required K be multiple 64");
             }
         }
-        if (auto bias = op.getBias()) {
-            initMmadParams.addField("cmatrixInitVal", consts.i1(false)).addField("cmatrixSource", consts.i1(true));
-            Value mmadParams = initMmadParams.create(rewriter, loc);
-            rewriter.create<ascendc::MmadWithBiasOp>(
-                loc, dst, matrixA, matrixB, rewriter.getRemappedValue(bias), mmadParams);
-        } else {
-            Value mmadParams = initMmadParams.create(rewriter, loc);
+        auto params = emitasc::InitStructBuilder(rewriter.getType<ascendc::MmadParamsType>())
+                          .addField("m", consts.i32(m))
+                          .addField("n", consts.i32(n))
+                          .addField("k", consts.i32(k))
+                          .addField("cmatrixInitVal", consts.i1(!hasBias))
+                          .addField("cmatrixSource", consts.i1(hasBias));
+        Value mmadParams = params.create(rewriter, loc);
+        if constexpr (isUseAccum) {
             rewriter.create<ascendc::MmadOp>(loc, dst, matrixA, matrixB, mmadParams);
+            rewriter.eraseOp(op);
+        } else {
+            if (auto bias = op.getBias()) {
+                rewriter.create<ascendc::MmadWithBiasOp>(
+                    loc, dst, matrixA, matrixB, rewriter.getRemappedValue(bias), mmadParams);
+            } else {
+                rewriter.create<ascendc::MmadOp>(loc, dst, matrixA, matrixB, mmadParams);
+            }
+            rewriter.replaceOp(op, dst);
         }
-        rewriter.replaceOp(op, dst);
         if (op.getHf32())
             rewriter.create<ascendc::SetHF32ModeOp>(loc, consts.i1(false));
         return success();
@@ -247,49 +276,6 @@ struct ConvertReduceAs1d : ConvertOp<asctile::ReduceAs1dOp> {
             rewriter.replaceOp(op, dst);
         else
             rewriter.replaceOpWithNewOp<ascendc::LocalTensorGetValueOp>(op, elemType, dst, consts.i64(0));
-        return success();
-    }
-};
-
-struct ConvertMatmulAcc : ConvertOp<asctile::MatmulAccOp> {
-    using ConvertOp::ConvertOp;
-
-    LogicalResult matchAndRewrite(asctile::MatmulAccOp op, ConvertRewriter& rewriter) const override
-    {
-        ascir::ConstantOpBuilder consts(rewriter);
-        auto loc = op.getLoc();
-        auto dst = rewriter.getRemappedValue(op.getAcc());
-        auto matrixA = rewriter.getRemappedValue(op.getMatrixA());
-        auto matrixB = rewriter.getRemappedValue(op.getMatrixB());
-        auto matrixATensorShape = cast<ascendc::LocalTensorType>(matrixA.getType()).getShape();
-        auto matrixBTensorShape = cast<ascendc::LocalTensorType>(matrixB.getType()).getShape();
-        auto accTensorShape = cast<ascendc::LocalTensorType>(dst.getType()).getShape();
-        assert(matrixATensorShape.size() == 2 && "matrix must be have dim = 2");
-        assert(matrixBTensorShape.size() == 2 && "matrix must be have dim = 2");
-        assert(accTensorShape.size() == 2 && "accumulator must be have dim = 2");
-        if (op.getHf32()) {
-            rewriter.create<ascendc::SetHF32ModeOp>(loc, consts.i1(true));
-            rewriter.create<ascendc::SetHF32TransModeOp>(loc, consts.i1(true));
-        }
-        if (op->hasAttrOfType<UnitAttr>(asctile::attr::mmadScale)) {
-            matrixA = castTensorToMxType(rewriter, op.getLoc(), matrixA);
-            matrixB = castTensorToMxType(rewriter, op.getLoc(), matrixB);
-            if (matrixBTensorShape[0] % ascendc::scaleMxAlign != 0) {
-                return op.emitError("Scaled matmul required K be multiple 64");
-            }
-        }
-        auto params = emitasc::InitStructBuilder(rewriter.getType<ascendc::MmadParamsType>())
-                          .addField("m", consts.i32(matrixATensorShape[0]))
-                          .addField("n", consts.i32(matrixBTensorShape[1]))
-                          .addField("k", consts.i32(matrixBTensorShape[0]));
-        bool hasBias = op->hasAttrOfType<UnitAttr>(asctile::attr::hasBias);
-        params.addField("cmatrixInitVal", consts.i1(!hasBias));
-        params.addField("cmatrixSource", consts.i1(hasBias));
-        auto mmadParams = params.create(rewriter, loc);
-        rewriter.create<ascendc::MmadOp>(loc, dst, matrixA, matrixB, mmadParams);
-        rewriter.eraseOp(op);
-        if (op.getHf32())
-            rewriter.create<ascendc::SetHF32ModeOp>(loc, consts.i1(false));
         return success();
     }
 };
@@ -438,7 +424,7 @@ struct ConvertCmpS : ConvertOp<asctile::CmpSOp> {
         auto srcType = cast<ShapedType>(op.getBase().getType());
         auto numElems = srcType.getNumElements();
         if (isa<IntegerType>(srcType.getElementType())) {
-            unsigned bitWidth = srcType.getElementTypeBitWidth();
+            unsigned bitWidth = ascendc::getTypeSize(srcType.getElementType()) * CHAR_BIT;
             if (bitWidth != 8 && bitWidth != 16 && bitWidth != 32)
                 return op.emitOpError("can only be lowered with i8, i16 or i32 tensor operands");
             auto castToType = bitWidth == 32 ? rewriter.getF32Type() : rewriter.getF16Type();
@@ -466,6 +452,18 @@ struct ConvertCmpS : ConvertOp<asctile::CmpSOp> {
     }
 };
 
+struct ConvertBitcast : public ConvertOp<asctile::BitcastOp> {
+    using ConvertOp::ConvertOp;
+
+    LogicalResult matchAndRewrite(asctile::BitcastOp op, ConvertRewriter& rewriter) const override
+    {
+        Type resultType = typeConverter->convertType(op.getType());
+        Value input = rewriter.getRemappedValue(op.getIn());
+        rewriter.replaceOpWithNewOp<ascendc::LocalTensorReinterpretCastOp>(op, resultType, input);
+        return success();
+    }
+};
+
 struct LowerAscTileToBasicPass : public asclower::impl::LowerAscTileToBasicBase<LowerAscTileToBasicPass> {
     void runOnOperation() override
     {
@@ -477,8 +475,8 @@ struct LowerAscTileToBasicPass : public asclower::impl::LowerAscTileToBasicBase<
             //
             asctile::LeakyReluOp, asctile::ReluOp, asctile::CastOp, asctile::MatmulOp, asctile::AddSOp, asctile::SubSOp,
             asctile::MulSOp, asctile::DivSOp, asctile::MinSOp, asctile::MaxSOp, asctile::ShLSOp, asctile::ShRSOp,
-            asctile::CmpSOp, asctile::ReduceAs1dOp, asctile::MatmulAccOp, asctile::TransposeOp, asctile::FusedAbsSubOp,
-            asctile::FusedExpSubOp
+            asctile::CmpSOp, asctile::ReduceAs1dOp, asctile::MatmulAccOp, asctile::TransposeOp, asctile::BitcastOp,
+            asctile::FusedAbsSubOp, asctile::FusedExpSubOp
             //
             >();
         target.addLegalDialect<ascendc::AscendCDialect, arith::ArithDialect, emitasc::EmitAscDialect>();
@@ -486,8 +484,9 @@ struct LowerAscTileToBasicPass : public asclower::impl::LowerAscTileToBasicBase<
         RewritePatternSet patterns(context);
         patterns.insert<
             //
-            ConvertRelu, ConvertCast, ConvertMatmul, ConvertBitwiseNot, ConvertMatmulAcc, ConvertReduceAs1d,
-            ConvertTransposeUB, ConvertCmpS, ConvertToL2<asctile::AddSOp, ascendc::AddsL2Op>,
+            ConvertRelu, ConvertCast<asctile::CastOp>, ConvertCast<asctile::CastPackedOp>,
+            ConvertMatmul<asctile::MatmulOp>, ConvertBitwiseNot, ConvertMatmul<asctile::MatmulAccOp>, ConvertReduceAs1d,
+            ConvertTransposeUB, ConvertCmpS, ConvertToL2<asctile::AddSOp, ascendc::AddsL2Op>, ConvertBitcast,
             ConvertVecScalarToL2<asctile::SubSOp, ascendc::SubsL2Op, ascendc::SubL2Op>,
             ConvertToL2<asctile::MulSOp, ascendc::MulsL2Op>, ConvertToL2<asctile::LeakyReluOp, ascendc::LeakyReluL2Op>,
             ConvertVecScalarToL2<asctile::DivSOp, ascendc::DivsL2Op, ascendc::DivL2Op>,

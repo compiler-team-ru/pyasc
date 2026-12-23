@@ -102,7 +102,7 @@ struct ConvertBufferizableOp : OpInterfaceConversionPattern<ascbuf::BufferOp> {
                     rewriter.create<ascbuf::GlobalBufferOp>(op.getLoc(), rootType, root.getBase(), root.getSizes());
                 auto operandType = typeConverter->convertType<MemRefType>(operand.get().getType());
                 if (operandType != rootType)
-                    buffer = rewriter.create<arith::BitcastOp>(op.getLoc(), operandType, buffer);
+                    buffer = rewriter.create<ascbuf::BitcastOp>(op.getLoc(), operandType, buffer);
                 operand.set(buffer);
             } else {
                 operand.set(rewriter.getRemappedValue(operand.get()));

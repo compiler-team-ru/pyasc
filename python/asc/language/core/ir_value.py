@@ -424,7 +424,7 @@ def materialize_ir_value(value: RuntimeNumeric, required_type: Optional[DataType
 def convert_value(value: Real, required_type: DataType) -> PlainValue:
     builder = global_builder.get_ir_builder()
     try:
-        factory_name = required_type.support_types[required_type.name].value_factory
+        factory_name = required_type._value_builder
         factory = getattr(builder, factory_name)
         return PlainValue(factory(value))
     except (KeyError, IndexError, TypeError):

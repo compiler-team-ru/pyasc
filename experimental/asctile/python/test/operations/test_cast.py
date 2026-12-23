@@ -9,6 +9,7 @@
 from asc.experimental import asctile
 import pytest
 import torch
+from .helpers import fp4x2_to_float
 
 USE_CORE_NUM = 1
 SIZE = 32
@@ -260,7 +261,7 @@ def test_cast_with_round_mode(require_c310, src_torch_dtype, dst_asctile_dtype, 
     (torch.float8_e5m2, asctile.float32, torch.float32, asctile.RoundMode.NoRound),
     (torch.float8_e4m3fn, asctile.float32, torch.float32, asctile.RoundMode.NoRound),
 ])
-def test_fp8_cast(require_c310, src_torch_dtype, dst_asctile_dtype, dst_torch_dtype, round_mode, kernel):
+def test_f8_cast(require_c310, src_torch_dtype, dst_asctile_dtype, dst_torch_dtype, round_mode, kernel):
     require_c310()
     x = torch.randn([SIZE]).to(src_torch_dtype)
     z = torch.zeros(SIZE, dtype=dst_torch_dtype)
@@ -270,3 +271,62 @@ def test_fp8_cast(require_c310, src_torch_dtype, dst_asctile_dtype, dst_torch_dt
 
     atol = 1e-2
     torch.testing.assert_close(z.to(torch.float32), expected.to(torch.float32), atol=atol, rtol=atol)
+
+
+@pytest.mark.no_interpret
+@pytest.mark.parametrize("src_dtype, src_shape, dst_dtype, dst_shape, asctile_dtype, round_mode", [
+    (torch.float4_e2m1fn_x2, [32], torch.bfloat16, [64], asctile.bfloat16, None),
+    (torch.float4_e2m1fn_x2, [32], torch.bfloat16, [64], asctile.bfloat16, asctile.RoundMode.NoRound),
+])
+def test_cast_f4_to_bf16(require_c310, src_dtype, src_shape, dst_dtype, dst_shape, asctile_dtype, round_mode):
+    require_c310()
+
+    @asctile.jit(always_compile=True)
+    def cast_kernel(input_ptr, input_shape: asctile.ConstExpr, result_ptr, result_shape: asctile.ConstExpr,
+                    dtype: asctile.ConstExpr, round_mode: asctile.ConstExpr):
+        input_gm = asctile.global_tensor(input_ptr, input_shape)
+        result_gm = asctile.global_tensor(result_ptr, result_shape)
+        data = asctile.copy_in(input_gm, [0] * len(input_shape), input_shape)
+        if round_mode is None:
+            data = data.to(dtype)
+        else:
+            data = asctile.cast(data, dtype, round_mode=round_mode)
+        asctile.copy_out(data, result_gm, [0] * len(result_shape))
+
+    input = torch.randint(0, 255, src_shape, dtype=torch.uint8).view(src_dtype)
+    result = torch.zeros(dst_shape, dtype=dst_dtype)
+    reference = fp4x2_to_float(input)
+    cast_kernel[1](input, src_shape, result, dst_shape, asctile_dtype, round_mode)
+    result_float = result.to(torch.float32)
+    torch.testing.assert_close(reference, result_float, atol=1e-5, rtol=1e-5)
+
+
+@pytest.mark.no_interpret
+@pytest.mark.parametrize("round_mode", [
+    None, asctile.RoundMode.Rint, asctile.RoundMode.Floor, asctile.RoundMode.Ceil, asctile.RoundMode.Trunc,
+    asctile.RoundMode.Round
+])
+@pytest.mark.parametrize("src_shape, dst_shape", [
+    ([64], [32]),
+])
+def test_cast_bf16_to_f4(require_c310, src_shape, dst_shape, round_mode):
+    require_c310()
+
+    @asctile.jit(always_compile=True)
+    def cast_kernel(input_ptr, input_shape: asctile.ConstExpr, result_ptr, result_shape: asctile.ConstExpr,
+                    round_mode: asctile.ConstExpr):
+        input_gm = asctile.global_tensor(input_ptr, input_shape)
+        result_gm = asctile.global_tensor(result_ptr, result_shape)
+        data = asctile.copy_in(input_gm, [0] * len(input_shape), input_shape)
+        if round_mode is None:
+            data = data.to(asctile.float4_e2m1fn_x2)
+        else:
+            data = asctile.cast(data, asctile.float4_e2m1fn_x2, round_mode=round_mode)
+        asctile.copy_out(data, result_gm, [0] * len(result_shape))
+
+    input = torch.randint(0, 256, dst_shape, dtype=torch.uint8).view(torch.float4_e2m1fn_x2)
+    input_bf16 = fp4x2_to_float(input).to(torch.bfloat16)
+
+    result = torch.zeros(dst_shape, dtype=torch.float4_e2m1fn_x2)
+    cast_kernel[1](input_bf16, src_shape, result, dst_shape, round_mode)
+    torch.testing.assert_close(fp4x2_to_float(input), fp4x2_to_float(result), atol=1e-5, rtol=1e-5)

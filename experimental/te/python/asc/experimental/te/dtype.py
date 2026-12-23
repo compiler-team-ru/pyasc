@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ...language.core.dtype import DataType, _CANONICAL, as_dtype as _as_dtype
+from ...language.core.dtype import DataType, as_dtype as _as_dtype
 
 # Extension spelling. The shared class stays ``DataType``.
 DType = DataType
@@ -128,7 +128,7 @@ _TENSOR_NAMES: tuple[str, ...] = (
     "hifloat8",
     "fp4",
 )
-_TENSOR_DTYPES: tuple[DType, ...] = tuple(_CANONICAL[name] for name in _TENSOR_NAMES)
+_TENSOR_DTYPES: tuple[DType, ...] = tuple(DType(name) for name in _TENSOR_NAMES)
 
 for _dt in _TENSOR_DTYPES:
     for _key in _dt.keys:
@@ -167,7 +167,7 @@ def as_dtype(dtype: Any) -> DType:
     ``ValueError`` too.
     """
     dt = _as_dtype(dtype)
-    if dt.name not in _TENSOR_NAMES:
+    if dt not in _TENSOR_DTYPES:
         raise ValueError(f"dtype {dt.name!r} is not supported by the Tensor API")
     return dt
 

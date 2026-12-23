@@ -336,6 +336,10 @@ void bindType(py::module& m)
                     return "float8_e5m2";
                 if (isa<Float8E4M3FNType>(self))
                     return "float8_e4m3fn";
+                if (isa<ascendc::Float4E2M1x2Type>(self))
+                    return "float4_e2m1fn_x2";
+                if (isa<Float8E8M0FNUType>(self))
+                    return "float8_e8m0fnu";
                 return std::nullopt;
             })
         .def(

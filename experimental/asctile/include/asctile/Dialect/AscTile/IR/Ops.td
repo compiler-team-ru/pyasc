@@ -44,13 +44,22 @@ def ArangeOp : AscTile_Op<"arange", [AllTypesMatch<["start", "step"]>, Pure,
 
 def BindScaleOp : AscTile_Op<"bind_scale", [AllElementTypesMatch<["base", "result"]>, Pure]> {
   let summary = "Bind together tensor and scale for scaled matmul";
-  let arguments = (ins LocalTensorOfRankAndType<[2], [F8E5M2, F8E4M3FN]>:$base,
-                  LocalTensorOfRankAndType<[2], [I8]>:$scale);
+  let arguments = (ins LocalTensorOfRankAndType<[2], [F8E5M2, F8E4M3FN, AscTile_F4]>:$base,
+                  LocalTensorOfRankAndType<[2], [F8E8M0FNU]>:$scale);
   let results = (outs NumericLocalTensor:$result);
   let assemblyFormat = [{
     $base `,` $scale attr-dict `:` qualified(type($base)) `,` qualified(type($scale)) `,`
     qualified(type($result))
   }];
+}
+
+def BitcastOp : AscTile_Op<"bitcast", [Pure]> {
+  let summary = "Bitcast tensor elements to other type, keep shape";
+  let arguments = (ins NumericLocalTensor:$in);
+  let results = (outs NumericLocalTensor:$result);
+  let assemblyFormat = "$in attr-dict `:` qualified(type($in)) `to` qualified(type($result))";
+  let hasFolder = 1;
+  let hasCanonicalizeMethod = 1;
 }
 
 def TensorOp : AscTile_Op<"tensor", [Pure]> {
@@ -70,6 +79,23 @@ def DimOp : AscTile_Op<"dim", [Pure]> {
   let hasVerifier = 1;
 }
 
+def CastOp : AscTile_Op<"cast", [Elementwise, Pure, SameOperandsAndResultShape,
+  DeclareOpInterfaceMethods<CastOpInterface>]> {
+  let summary = "Cast tensor elements to other data type";
+  let arguments = (ins NumericLocalTensor:$in, AscTile_RoundModeAttr:$roundMode);
+  let results = (outs NumericLocalTensor:$out);
+  let assemblyFormat = "$roundMode $in attr-dict `:` qualified(type($in)) `to` qualified(type($out))";
+  let hasFolder = 1;
+}
+
+def CastPackedOp : AscTile_Op<"cast_packed", [Pure,
+  DeclareOpInterfaceMethods<CastOpInterface>]> {
+  let summary = "Same as cast but when one type is packed and input/output shapes not match";
+  let arguments = (ins NumericLocalTensor:$in, AscTile_RoundModeAttr:$roundMode);
+  let results = (outs NumericLocalTensor:$out);
+  let assemblyFormat = "$roundMode $in attr-dict `:` qualified(type($in)) `to` qualified(type($out))";
+}
+
 def CopyOp : AscTile_Op<"copy", [AllElementTypesMatch<["base", "result"]>]> {
   let summary = "Copy from a tensor into a new sub-tensor";
   let arguments = (ins NumericLocalTensor:$base, Variadic<I32>:$offsets,
@@ -82,9 +108,8 @@ def CopyOp : AscTile_Op<"copy", [AllElementTypesMatch<["base", "result"]>]> {
 
 def CopyScaleOp : AscTile_Op<"copy_scale", [AllElementTypesMatch<["base", "result"]>, AttrSizedOperandSegments]> {
   let summary = "Used to load tensor with scale to L0A/L0B";
-  let arguments = (ins LocalTensorOfRankAndType<[2], [F8E5M2, F8E4M3FN]>:$base, Variadic<I32>:$offsets,
-                   LocalTensorOfRankAndType<[2], [I8]>:$scale, Variadic<I32>:$scaleOffsets,
-                   OptionalAttr<AscTile_DistribModeAttr>:$distrib);
+  let arguments = (ins LocalTensorOfRankAndType<[2], [F8E5M2, F8E4M3FN, AscTile_F4]>:$base, Variadic<I32>:$offsets,
+                   LocalTensorOfRankAndType<[2], [F8E8M0FNU]>:$scale, Variadic<I32>:$scaleOffsets);
   let results = (outs NumericLocalTensor:$result);
   let assemblyFormat = [{
     $base `[` $offsets `]` `,` $scale `[` $scaleOffsets `]` attr-dict `:`
@@ -218,15 +243,6 @@ def ReluOp : AscTile_Op<"relu", [Elementwise, Pure, AllTypesMatch<["operand", "r
   let arguments = (ins NumericLocalTensor:$operand);
   let results = (outs NumericLocalTensor:$result);
   let assemblyFormat = "$operand attr-dict `:` qualified(type($result))";
-}
-
-def CastOp : AscTile_Op<"cast", [Elementwise, Pure, SameOperandsAndResultShape,
-  DeclareOpInterfaceMethods<CastOpInterface>]> {
-  let summary = "Cast tensor elements to other data type";
-  let arguments = (ins NumericLocalTensor:$in, AscTile_RoundModeAttr:$roundMode);
-  let results = (outs NumericLocalTensor:$out);
-  let assemblyFormat = "$roundMode $in attr-dict `:` qualified(type($in)) `to` qualified(type($out))";
-  let hasFolder = 1;
 }
 
 def ReshapeOp : AscTile_Op<"reshape", [Pure, SameOperandsAndResultElementType,

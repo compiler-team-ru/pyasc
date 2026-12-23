@@ -9,6 +9,7 @@
 from asc.experimental import asctile
 import pytest
 import torch
+from .helpers import pack_fp4, fp4_to_float
 
 
 @pytest.fixture(autouse=True)
@@ -319,13 +320,95 @@ def scaled_matmul_reference(a, b, scale_a, scale_b, scale_k, offsets_a, offsets_
     (31, 31, 64, 2, [0, 0], [0, 0]),
     (32, 32, 128, 4, [0, 2], [0, 2]),
     (32, 32, 64, 2, [16, 0], [16, 0]),
+    (64, 64, 128, 4, [16, 2], [16, 2]),
 ])
-def test_matmul_scale(dtype, m, n, k, accum_mmad, scale_k, offsets_a, offsets_b):
+def test_matmul_scale(dtype, m, n, k, accum_mmad, scale_k, offsets_a, offsets_b, require_c310):
+    require_c310()
+
     a = torch.randn([m, k]).to(dtype)
     b = torch.randn([k, n]).to(dtype)
-    scale_a = torch.randint(127, 130, (m, scale_k), dtype=torch.uint8).view(dtype=torch.int8)
-    scale_b = torch.randint(127, 130, (n, scale_k), dtype=torch.uint8).view(dtype=torch.int8)
+    scale_a = torch.randint(127, 130, (
+        m,
+        scale_k,
+    ), dtype=torch.uint8)
+    scale_b = torch.randint(127, 130, (
+        n,
+        scale_k,
+    ), dtype=torch.uint8)
     c = torch.zeros([m, n], dtype=torch.float32)
     c_ref = scaled_matmul_reference(a, b, scale_a, scale_b, scale_k, offsets_a, offsets_b)
-    matmul_scale_kernel[1](a, b, scale_a, scale_b, c, m, n, k, scale_k, offsets_a, offsets_b, accum_mmad)
+    matmul_scale_kernel[1](a, b, scale_a.view(torch.float8_e8m0fnu), scale_b.view(torch.float8_e8m0fnu), c, m, n, k,
+                           scale_k, offsets_a, offsets_b, accum_mmad)
+    torch.testing.assert_close(c_ref, c, atol=1e-3, rtol=1e-3)
+
+
+@asctile.jit
+def kernel_mmad_scale_fp4(a_ptr: asctile.GlobalAddress, b_ptr: asctile.GlobalAddress,
+                          scale_a_ptr: asctile.GlobalAddress, scale_b_ptr: asctile.GlobalAddress,
+                          c_ptr: asctile.GlobalAddress, m: asctile.ConstExpr, n: asctile.ConstExpr,
+                          k: asctile.ConstExpr, scale_m_gm, scale_n_gm, scale_k_gm, offsets_a: asctile.ConstExpr,
+                          offsets_b: asctile.ConstExpr, use_accum: asctile.ConstExpr):
+
+    scale_k = asctile.ceildiv(k, 32)
+
+    a = asctile.global_tensor(a_ptr, [m, k // 2])
+    b = asctile.global_tensor(b_ptr, [k, n // 2])
+    scale_a = asctile.global_tensor(scale_a_ptr, [m, scale_k])
+    scale_b = asctile.global_tensor(scale_b_ptr, [n, scale_k])
+
+    a1 = asctile.copy_in(a, [0, 0], [m, k // 2])
+    b1 = asctile.copy_in(b, [0, 0], [k, n // 2])
+    scalea1 = asctile.copy_in(scale_a, offsets_a, [m, scale_k])
+    scaleb1 = asctile.copy_in(scale_b, offsets_b, [n, scale_k])
+
+    a0 = asctile.copy(a1, [0, 0], [m, k // 2], location=asctile.TensorLocation.L0A)
+    b0 = asctile.copy(b1, [0, 0], [k, n // 2], location=asctile.TensorLocation.L0B)
+    scalea0 = asctile.copy(scalea1, [0, 0], [m, scale_k], location=asctile.TensorLocation.L0A)
+    scaleb0 = asctile.copy(scaleb1, [0, 0], [n, scale_k], location=asctile.TensorLocation.L0B)
+
+    a0 = asctile.bind_scale(a0, scalea0)
+    b0 = asctile.bind_scale(b0, scaleb0)
+
+    c_gm = asctile.global_tensor(c_ptr, [m, n])
+    if use_accum:
+        accum = asctile.zeros_acc([m, n], dtype=asctile.float32)
+        asctile.matmul_acc(accum, a0, b0)
+        asctile.copy_out(accum, c_gm, [0, 0])
+    else:
+        c = a0 @ b0
+        asctile.copy_out(c, c_gm, [0, 0])
+
+
+@pytest.mark.no_interpret
+@pytest.mark.parametrize("accum_mmad", [True, False])
+@pytest.mark.parametrize("m, n, k, scale_m, scale_n, scale_k, offsets_a, offsets_b", [
+    (64, 64, 64, 64, 64, 2, [0, 0], [0, 0]),
+    (64, 64, 128, 64, 64, 4, [0, 0], [0, 0]),
+    (62, 62, 64, 64, 64, 2, [0, 0], [0, 0]),
+    (128, 128, 128, 128, 128, 4, [0, 0], [0, 0]),
+    (128, 128, 128, 128, 128, 4, [16, 2], [0, 0]),
+    (128, 128, 128, 128, 128, 4, [16, 2], [16, 2]),
+])
+def test_matmul_scale_fp4(m, n, k, accum_mmad, scale_m, scale_n, scale_k, offsets_a, offsets_b, require_c310):
+    require_c310()
+    a = torch.randint(0, 3, [m, k], dtype=torch.uint8)
+    b = torch.randint(0, 3, [k, n], dtype=torch.uint8)
+
+    a1 = torch.randint(127, 130, (
+        m,
+        scale_k,
+    )).to(dtype=torch.uint8)
+    b1 = torch.randint(127, 130, (
+        n,
+        scale_k,
+    )).to(dtype=torch.uint8)
+
+    c = torch.zeros([m, n], dtype=torch.float32)
+
+    c_ref = scaled_matmul_reference(fp4_to_float(a), fp4_to_float(b), a1, b1, scale_k, offsets_a, offsets_b)
+    fp4_a = pack_fp4(a)
+    fp4_b = pack_fp4(b)
+
+    kernel_mmad_scale_fp4[1](fp4_a, fp4_b, a1.view(torch.float8_e8m0fnu), b1.view(torch.float8_e8m0fnu), c, m, n, k,
+                             a1.shape[0], b1.shape[0], a1.shape[1], offsets_a, offsets_b, accum_mmad)
     torch.testing.assert_close(c_ref, c, atol=1e-3, rtol=1e-3)

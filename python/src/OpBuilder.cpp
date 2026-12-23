@@ -157,7 +157,14 @@ void bindGetBasicType(py::class_<PyOpBuilder>& clss)
         .def("get_f32_type", [](PyOpBuilder& self) -> Type { return self->getF32Type(); })
         .def("get_f64_type", [](PyOpBuilder& self) -> Type { return self->getF64Type(); })
         .def("get_f8e4m3fn_type", [](PyOpBuilder& self) -> Type { return self->getType<Float8E4M3FNType>(); })
-        .def("get_f8e5m2_type", [](PyOpBuilder& self) -> Type { return self->getType<Float8E5M2Type>(); });
+        .def("get_f8e5m2_type", [](PyOpBuilder& self) -> Type { return self->getType<Float8E5M2Type>(); })
+        .def("get_f8e8m0fnu_type", [](PyOpBuilder& self) -> Type { return self->getType<Float8E8M0FNUType>(); })
+        .def(
+            "get_f4e2m1fn_x2_type",
+            [](PyOpBuilder& self) -> Type { return self->getType<ascendc::Float4E2M1x2Type>(); })
+        .def("get_f4e1m2fn_x2_type", [](PyOpBuilder& self) -> Type {
+            return self->getType<ascendc::Float4E1M2x2Type>();
+        });
 }
 
 void bindGetSpecialType(py::class_<PyOpBuilder>& clss)

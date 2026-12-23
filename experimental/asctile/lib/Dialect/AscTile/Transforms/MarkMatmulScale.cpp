@@ -34,10 +34,10 @@ struct MarkMatmulScalePass : public asctile::impl::MarkMatmulScaleBase<MarkMatmu
     {
         getOperation().walk([](Operation* op) {
             llvm::TypeSwitch<Operation*>(op).Case<asctile::MatmulOp, asctile::MatmulAccOp>([](auto op) {
-                auto bindA =
-                    asctile::searchDefiningOp<asctile::CopyScaleOp, tensor::CastOp, arith::BitcastOp>(op.getMatrixA());
-                auto bindB =
-                    asctile::searchDefiningOp<asctile::CopyScaleOp, tensor::CastOp, arith::BitcastOp>(op.getMatrixB());
+                auto bindA = asctile::searchDefiningOp<asctile::CopyScaleOp, tensor::CastOp, asctile::BitcastOp>(
+                    op.getMatrixA());
+                auto bindB = asctile::searchDefiningOp<asctile::CopyScaleOp, tensor::CastOp, asctile::BitcastOp>(
+                    op.getMatrixB());
                 if (bindA && bindB) {
                     op->setAttr(asctile::attr::mmadScale, UnitAttr::get(op.getContext()));
                     (*bindA)->setAttr(asctile::attr::isMatrixA, UnitAttr::get(op.getContext()));

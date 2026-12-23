@@ -12,11 +12,6 @@
 
 using namespace mlir;
 
-namespace {
-constexpr uint32_t bitWidth32 = 32;
-constexpr uint32_t bitWidth16 = 16;
-} // namespace
-
 LogicalResult mlir::printOperation(CodeEmitter& emitter, arith::ConstantOp constantOp)
 {
     Operation* operation = constantOp.getOperation();
@@ -35,14 +30,16 @@ LogicalResult mlir::printOperation(CodeEmitter& emitter, arith::MulUIExtendedOp 
         return failure();
     }
     os << " = " << lhs << " * " << rhs << ";\n";
-    auto typeSize = resultType.getIntOrFloatBitWidth();
+    auto typeSize = ascendc::getTypeSize(resultType);
     if (failed(emitter.emitVariableDeclaration(op->getResult(1), false))) {
         return failure();
     }
-    if (typeSize == bitWidth32) {
-        os << " = (static_cast<uint64_t>(" << lhs << ") * static_cast<uint64_t>(" << rhs << ")) >> 32";
-    } else if (typeSize == bitWidth16) {
-        os << " = (static_cast<uint32_t>(" << lhs << ") * static_cast<uint32_t>(" << rhs << ")) >> 16";
+    if (typeSize == sizeof(int32_t)) {
+        os << " = (static_cast<uint64_t>(" << lhs << ") * static_cast<uint64_t>(" << rhs << ")) >> "
+           << typeSize * CHAR_BIT;
+    } else if (typeSize == sizeof(int16_t)) {
+        os << " = (static_cast<uint32_t>(" << lhs << ") * static_cast<uint32_t>(" << rhs << ")) >> "
+           << typeSize * CHAR_BIT;
     } else {
         llvm_unreachable("not implemented");
     }

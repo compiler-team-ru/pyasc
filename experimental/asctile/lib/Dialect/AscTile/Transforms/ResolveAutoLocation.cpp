@@ -227,7 +227,9 @@ struct AcceptSameLoc : OpRewritePattern<OpT> {
         OpOperand& opnd = (op.*operandAccessor)();
         auto opndLoc = [&opnd]() { return cast<LocalTensorType>(opnd.get().getType()).getLoc(); };
         auto oldType = op.getType();
-        TL resultLoc = oldType.getLoc();
+        if (!isa<LocalTensorType>(oldType))
+            return success();
+        TL resultLoc = cast<LocalTensorType>(oldType).getLoc();
         if (TL curOpndLoc = opndLoc(); curOpndLoc == TL::Auto) {
             if (resultLoc != TL::Auto) {
                 assert(curOpndLoc == TL::Auto && "operand tensor location must not be resolved yet");
@@ -259,6 +261,8 @@ using AcceptTransposeLoc =
     AcceptSameLoc<TransposeOp, &TransposeOp::getOperandMutable, TL::UB, TL::L1, TL::L0A, TL::L0B>;
 using AcceptBindScaleArg1Loc = AcceptSameLoc<BindScaleOp, &BindScaleOp::getBaseMutable, TL::L0A, TL::L0B>;
 using AcceptBindScaleArg2Loc = AcceptSameLoc<BindScaleOp, &BindScaleOp::getScaleMutable, TL::L0A, TL::L0B>;
+using AcceptBitcastLoc = AcceptSameLoc<BitcastOp, &BitcastOp::getInMutable>;
+using AcceptCastPackedLoc = AcceptSameLoc<CastPackedOp, &CastPackedOp::getInMutable>;
 
 template <typename OpT, OpOperand& (OpT::*... operandAccessors)()>
 struct Traits {
@@ -446,7 +450,7 @@ void populateCommon(RewritePatternSet& patterns, PatternBenefit benefit = 1)
     auto* context = patterns.getContext();
     patterns.add<
         AcceptCopyLoc, AcceptSetValueLoc, AcceptDumpTensorLoc, AcceptForLoc, AcceptIfLoc, AcceptCVStrategyLoc,
-        AcceptInlineLoc, AcceptUnrealizedConversionCastLoc, ReconcileTensorCast>(context, benefit);
+        AcceptInlineLoc, AcceptUnrealizedConversionCastLoc, ReconcileTensorCast, AcceptCastPackedLoc>(context, benefit);
 }
 
 void populateFirstStage(RewritePatternSet& patterns)
@@ -455,7 +459,7 @@ void populateFirstStage(RewritePatternSet& patterns)
     populateCommon(patterns);
     patterns.add<
         AcceptLoadLoc, AcceptStoreLoc, AcceptCastLoc, AcceptReluLoc, AcceptReshapeLoc, AcceptTransposeLoc,
-        AcceptBindScaleArg1Loc, AcceptBindScaleArg2Loc>(context);
+        AcceptBindScaleArg1Loc, AcceptBindScaleArg2Loc, AcceptBitcastLoc>(context);
 }
 
 void populateSecondStage(RewritePatternSet& patterns)
@@ -468,7 +472,9 @@ void populateSecondStage(RewritePatternSet& patterns)
         .add<RequireSameLoc<CastOp, ReluOp>>(context, LocRange{TL::UB, TL::L0C}, TL::UB, HighBenefit)
         .add<RequireSameLoc<tensor::ConcatOp>>(context, LocRange{TL::UB, TL::L0C}, TL::UB, HighBenefit)
         .add<RequireSameLoc<ReshapeOp>>(context, LocRange{}, TL::UB, HighBenefit)
-        .add<RequireSameLoc<TransposeOp>>(context, LocRange{TL::UB, TL::L1, TL::L0A, TL::L0B}, TL::UB, HighBenefit);
+        .add<RequireSameLoc<TransposeOp>>(context, LocRange{TL::UB, TL::L1, TL::L0A, TL::L0B}, TL::UB, HighBenefit)
+        .add<RequireSameLoc<BitcastOp>>(
+            context, LocRange{TL::UB, TL::L1, TL::L0A, TL::L0B, TL::L0C}, TL::UB, HighBenefit);
 }
 
 struct ResolveAutoLocationPass : public asctile::impl::ResolveAutoLocationBase<ResolveAutoLocationPass> {

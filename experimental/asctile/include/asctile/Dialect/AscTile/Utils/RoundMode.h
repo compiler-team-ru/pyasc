@@ -51,6 +51,11 @@ inline FailureOr<ascendc::RoundMode> inferCastRoundMode(Type srcType, Type dstTy
             return ascendc::RoundMode::CAST_RINT;
         return ascendc::RoundMode::CAST_NONE;
     }
+    if (ascendc::isFloat4Type(srcType) && isa<BFloat16Type>(dstType))
+        return ascendc::RoundMode::CAST_NONE;
+    if (ascendc::isFloat4Type(dstType) && isa<BFloat16Type>(srcType))
+        return ascendc::RoundMode::CAST_TRUNC;
+
     return ascendc::RoundMode::CAST_NONE;
 }
 
@@ -101,6 +106,10 @@ inline bool isCastRoundModeSupported(RoundMode mode, Type srcType, Type dstType)
             return mode != RoundMode::Odd && mode != RoundMode::NoRound;
         return false;
     }
+    if (ascendc::isFloat4Type(srcType) && isa<BFloat16Type>(dstType))
+        return mode == RoundMode::NoRound;
+    if (ascendc::isFloat4Type(dstType) && isa<BFloat16Type>(srcType))
+        return mode != RoundMode::Odd && mode != RoundMode::NoRound;
     return false;
 }
 

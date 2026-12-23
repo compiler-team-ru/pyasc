@@ -38,6 +38,8 @@
 #define GET_OP_CLASSES
 #include "ascir/Dialect/Asc/IR/AscendCOps.h.inc"
 
+#include "ascir/Dialect/Asc/Utils/Utils.h"
+
 namespace mlir {
 namespace ascendc {
 

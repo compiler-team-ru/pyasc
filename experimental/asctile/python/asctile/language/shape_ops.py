@@ -183,8 +183,9 @@ def reshape(input: LocalTensor, *shape: int) -> LocalTensor:
             result = input.reshape([512])
     """
     check_type("input", input, LocalTensor)
-    check_dtype("input", input, (KT.int8, KT.int16, KT.int32, KT.int64, KT.float16, KT.bfloat16, KT.float32, KT.float64,
-                                 KT.float8_e4m3fn, KT.float8_e5m2))
+    check_dtype("input", input,
+                (KT.int8, KT.int16, KT.int32, KT.int64, KT.float16, KT.bfloat16, KT.float32, KT.float64,
+                 KT.float8_e4m3fn, KT.float8_e5m2, KT.float4_e1m2fn_x2, KT.float4_e2m1fn_x2, KT.float8_e8m0fnu))
     shape = normalize_shape_args(shape)
     shape = verify_shape(shape)
     if input.shape == shape:

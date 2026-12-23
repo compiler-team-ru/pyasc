@@ -275,13 +275,16 @@ def right_shift(input: LocalTensor, other: RuntimeInt) -> LocalTensor:
 def check_matmul_arguments(input: LocalTensor, other: LocalTensor, hf32: bool) -> None:
     for name, value, loc in ("input", input, TensorLocation.L0A), ("other", other, TensorLocation.L0B):
         check_type(name, value, LocalTensor, BinaryOperandTypeError)
-        check_dtype(name, value, (KT.float16, KT.bfloat16, KT.float32, KT.float8_e5m2, KT.float8_e4m3fn))
+        check_dtype(name, value, (KT.float16, KT.bfloat16, KT.float32, KT.float8_e5m2, KT.float8_e4m3fn,
+                                  KT.float4_e2m1fn_x2, KT.float4_e1m2fn_x2))
     if input.dtype != other.dtype and input.dtype not in [KT.float8_e5m2, KT.float8_e4m3fn
                                                           ] and other.dtype not in [KT.float8_e5m2, KT.float8_e4m3fn]:
         raise RuntimeError(f"Input tensors must have the same types, got {input.dtype} and {other.dtype}")
     if len(input.shape) != 2 or len(other.shape) != 2:
         raise RuntimeError(f"Input tensors must have two dims, got {len(input.shape)} and {len(other.shape)}")
-    if input.shape[1] != other.shape[0]:
+    if input.dtype not in [KT.float4_e2m1fn_x2, KT.float4_e1m2fn_x2] and input.shape[1] != other.shape[0]:
+        raise RuntimeError(f"Input tensors have incompatible shapes: {input.shape}, {other.shape}")
+    if input.dtype in [KT.float4_e2m1fn_x2, KT.float4_e1m2fn_x2] and input.shape[1] * 2 != other.shape[0]:
         raise RuntimeError(f"Input tensors have incompatible shapes: {input.shape}, {other.shape}")
     check_type("hf32", hf32, bool)
     if hf32 and input.dtype != KT.float32:
@@ -346,8 +349,10 @@ def matmul(input: LocalTensor, other: LocalTensor, bias: Optional[LocalTensor] =
     other = cast_loc(other, TensorLocation.L0B)
     if bias is not None:
         bias = cast_loc(bias, TensorLocation.BT).to_ir()
-    ir_type = asctile.ir.get_asctile_LocalTensorType([input.shape[0], other.shape[1]], KT.float32.to_ir(),
-                                                     TensorLocation.L0C)
+    result_shape = [input.shape[0], other.shape[1]]
+    if input.dtype in [KT.float4_e2m1fn_x2, KT.float4_e1m2fn_x2]:
+        result_shape = [input.shape[0], other.shape[1] * 2]
+    ir_type = asctile.ir.get_asctile_LocalTensorType(result_shape, KT.float32.to_ir(), TensorLocation.L0C)
     handle = global_builder.get_ir_builder().create_asctile_MatmulOp(ir_type, input.to_ir(), other.to_ir(), bias, hf32)
     return cast_loc(LocalTensor(handle))
 
@@ -423,10 +428,14 @@ def matmul_acc(acc: LocalTensor, input: LocalTensor, other: LocalTensor, *, hf32
 @require_jit
 def bind_scale(input: LocalTensor, scale: LocalTensor) -> LocalTensor:
     """
-    Binds a quantization scale tensor to a matmul operand.
+    Binds ``scale`` tile contains quantization coefficients with tile contains :py:func:`matmul`
+    or :py:func:`matmul_acc` arguments.
 
-    The bound scale is applied by the subsequent :py:func:`matmul` or :py:func:`matmul_acc` operation.
-    Supported ``input`` data types are ``float8_e5m2`` and ``float8_e4m3fn``.
+    When multiplying the left/right matrices with the left/right quantization coefficient matrices,
+    every 32 elements in the K direction
+    share same quantization factor.
+    Supported ``input`` data types are: ``float8_e5m2``, ``float8_e4m3fn``.
+    Supported ``scale`` data type is ``float8_e8m0fnu``
 
     Args:
         input: Matmul operand to which the scale is bound.
@@ -457,9 +466,9 @@ def bind_scale(input: LocalTensor, scale: LocalTensor) -> LocalTensor:
             c = a @ b
     """
     check_type("input", input, LocalTensor)
-    check_dtype("input", input, (KT.float8_e5m2, KT.float8_e4m3fn))
+    check_dtype("input", input, (KT.float8_e5m2, KT.float8_e4m3fn, KT.float4_e2m1fn_x2, KT.float4_e1m2fn_x2))
     check_type("scale", scale, LocalTensor)
-    check_dtype("scale", scale, KT.int8)
+    check_dtype("scale", scale, KT.float8_e8m0fnu)
     if scale.rank != 2:
         raise RuntimeError("'scale' must be 2D tensor")
     handle = global_builder.get_ir_builder().create_asctile_BindScaleOp(input.to_ir().get_type(), input.to_ir(),

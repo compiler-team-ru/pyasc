@@ -58,6 +58,17 @@ Value linearizeOffset(OpBuilder& builder, Location loc, ArrayRef<Value> tensorSh
     return linearOffset;
 }
 
+Value getPadValue(ConvertRewriter& rewriter, ascir::ConstantOpBuilder& consts, Type elementType, Value padValue)
+{
+    if (padValue)
+        return rewriter.getRemappedValue(padValue);
+    if (auto type = dyn_cast<IntegerType>(elementType))
+        return consts.create(type, 0);
+    if (auto type = dyn_cast<FloatType>(elementType))
+        return consts.create(type, 0);
+    return Value{};
+}
+
 SmallVector<Value> getStaticShape(OpBuilder& builder, ShapedType type)
 {
     ascir::ConstantOpBuilder consts(builder);
@@ -125,7 +136,8 @@ SmallVector<int64_t> getStrides(ArrayRef<int64_t> shape)
 TensorInfo prepareTensorInfo(ConvertRewriter& rewriter, Location loc, Value base, ValueRange offsets = {})
 {
     auto tensorOp = asctile::searchDefiningOp<
-        asctile::TensorOp, UnrealizedConversionCastOp, ascendc::GlobalTensorReinterpretCastOp, arith::BitcastOp>(base);
+        asctile::TensorOp, UnrealizedConversionCastOp, ascendc::GlobalTensorReinterpretCastOp, asctile::BitcastOp>(
+        base);
     assert(tensorOp && "can't find root asctile.tensor op");
     SmallVector<Value> shape = asctile::getTensorShape(rewriter, *tensorOp);
     Value tensor = rewriter.getRemappedValue(base);
@@ -134,8 +146,7 @@ TensorInfo prepareTensorInfo(ConvertRewriter& rewriter, Location loc, Value base
         Value linearOffset = linearizeOffset(rewriter, loc, shape, offsets);
         tensor = rewriter.create<ascendc::GlobalTensorSubIndexOp>(loc, type, tensor, linearOffset);
         assert(
-            type.getElementType().getIntOrFloatBitWidth() ==
-            tensorOp->getType().getElementType().getIntOrFloatBitWidth());
+            ascendc::getTypeSize(type.getElementType()) == ascendc::getTypeSize(tensorOp->getType().getElementType()));
     }
     return {shape, tensor, type};
 }
@@ -255,7 +266,10 @@ struct ConvertLoadToUBWithTranspose : ConvertOp<asctile::LoadOp> {
         auto dstShape = dst.getType().getShape();
         ascir::ConstantOpBuilder consts(rewriter);
         auto const1 = consts.i32(1);
-        auto padValue = rewriter.getRemappedValue(op.getPadValue());
+        Value padValue = getPadValue(rewriter, consts, opType.getElementType(), op.getPadValue());
+        if (!padValue) {
+            return op.emitError("Type not support scalar values");
+        }
         SmallVector<int64_t> dimsOrder{static_cast<ArrayRef<int32_t>>(transposeAttrs)};
         auto dimCount = dimsOrder.size();
 
@@ -389,8 +403,11 @@ struct ConvertLoadToL1 : ConvertOp<asctile::LoadOp> {
                 setCopyDirection(copyOp);
             }
         }
-        auto elemType = dst.getType().getElementType();
-        auto constArgTypes = rewriter.getTypeArrayAttr(TypeRange{ui16Type, ui16Type, ui16Type, elemType});
+        auto dstType = dst.getType();
+        auto elemType = dstType.getElementType();
+        Type fillType =
+            ascendc::getTypeSize(elemType) == 1 ? ui16Type : elemType; // Because Fill<uint8_t> works strange sometimes
+        auto constArgTypes = rewriter.getTypeArrayAttr(TypeRange{ui16Type, ui16Type, ui16Type, fillType});
         auto elementSize = ascendc::getElementTypeSize(opType);
         int64_t cubeKBlockSize = ascendc::cubeKBlockBytes / elementSize;
         auto c0Size = consts.i32(cubeKBlockSize);
@@ -415,7 +432,10 @@ struct ConvertLoadToL1 : ConvertOp<asctile::LoadOp> {
                         static_cast<int32_t>(
                             llvm::alignTo(isTransposeAL1 ? dstShape[1] : dstShape[0], ascendc::cubeBlockSize))),
                     nValue);
-                auto padTensor = rewriter.create<ascendc::LocalTensorSubIndexOp>(loc, dst.getType(), dst, rowOffset);
+                Value padTensor = rewriter.create<ascendc::LocalTensorSubIndexOp>(loc, dstType, dst, rowOffset);
+                if (fillType != elemType)
+                    padTensor = createReCastOp(
+                        rewriter, op.getLoc(), padTensor, cast<ShapedType>(dstType).getShape(), fillType);
                 auto params = rewriter.create<ascendc::ConstructOp>(
                     loc, rewriter.getType<ascendc::InitConstValueParamsType>(),
                     ValueRange{colBlocks, blockNum, nValue, const0}, constArgTypes);
@@ -435,7 +455,10 @@ struct ConvertLoadToL1 : ConvertOp<asctile::LoadOp> {
                     llvm::alignTo(isTransposeBL1 ? dstShape[1] : dstShape[0], ascendc::cubeBlockSize));
                 auto colOffset = rewriter.create<arith::MulIOp>(loc, dValueC0, consts.i32(rowStride * cubeKBlockSize));
                 auto blockNum = rewriter.create<arith::MulIOp>(loc, padBlocks, consts.i32(rowStride));
-                auto padTensor = rewriter.create<ascendc::LocalTensorSubIndexOp>(loc, dst.getType(), dst, colOffset);
+                Value padTensor = rewriter.create<ascendc::LocalTensorSubIndexOp>(loc, dstType, dst, colOffset);
+                if (fillType != elemType)
+                    padTensor = createReCastOp(
+                        rewriter, op.getLoc(), padTensor, cast<ShapedType>(dstType).getShape(), fillType);
                 auto params = rewriter.create<ascendc::ConstructOp>(
                     loc, rewriter.getType<ascendc::InitConstValueParamsType>(),
                     ValueRange{const1, blockNum, const0, const0}, constArgTypes);
@@ -801,7 +824,7 @@ struct ConvertCopyFixpipe : ConvertOp<asctile::CopyFixpipeOp> {
 Value buildLoadData2DV2Params(
     OpBuilder& builder, Location loc, ascir::ConstantOpBuilder& consts, bool isTensorA, bool isTransposeAL0,
     bool isTransposeBL0, bool isTransposeBL1, int64_t cubeKBlockSize, ArrayRef<int64_t> srcShape,
-    ArrayRef<int64_t> dstShape)
+    ArrayRef<int64_t> dstShape, bool isFp4)
 {
     int64_t mStep, kStep, srcStride, dstStride;
     bool ifTranspose;
@@ -822,7 +845,8 @@ Value buildLoadData2DV2Params(
         mStep = llvm::divideCeilSigned(kaAlignL0, ascendc::cubeBlockSize);
         kStep = llvm::divideCeilSigned(mAlignL1, cubeKBlockSize);
         srcStride = llvm::divideCeilSigned(kaAlignL1, ascendc::cubeBlockSize);
-        dstStride = llvm::divideCeilSigned(mAlignL1, ascendc::cubeBlockSize);
+        // For float4 transposed height is twise large than source width, because it packed
+        dstStride = llvm::divideCeilSigned(isFp4 ? mAlignL1 * 2 : mAlignL1, ascendc::cubeBlockSize);
         ifTranspose = true;
     }
     auto paramsType = builder.getType<ascendc::LoadData2DParamsV2Type>();
@@ -1061,6 +1085,9 @@ struct ConvertCopyL1ToL0 : ConvertOp<asctile::CopyOp> {
             return failure();
         auto loc = op.getLoc();
         auto base = op.getBase();
+        if (ascendc::isFloat4Type(opType.getElementType())) {
+            return op.emitError("float4 supports only by mx matmul");
+        }
         Value src = rewriter.getRemappedValue(base);
         auto srcType = src.getType();
         auto srcShape = base.getType().getShape();
@@ -1089,7 +1116,7 @@ struct ConvertCopyL1ToL0 : ConvertOp<asctile::CopyOp> {
         src = rewriter.create<ascendc::LocalTensorSubIndexOp>(loc, srcType, src, linearOffset);
         Value params = buildLoadData2DV2Params(
             rewriter, loc, consts, isTensorA, isTransposeAL0, isTransposeBL0, isTransposeBL1, cubeKBlockSize, srcShape,
-            dstShape);
+            dstShape, false);
         auto copyOp = rewriter.create<ascendc::LoadDataL0V2Op>(loc, dst, src, params);
         setCopyDirection(copyOp);
         rewriter.replaceOp(op, dst);
@@ -1115,13 +1142,16 @@ struct ConvertCopyL1ToL0MxScale : ConvertOp<asctile::CopyScaleOp> {
     }
 
     // Returns how many blocks of scale 16x2 need for specified matrix of shape dstShape
-    static llvm::SmallVector<int64_t> getRequiredScale(llvm::ArrayRef<int64_t> dstShape, bool isMatrixA)
+    static llvm::SmallVector<int64_t> getRequiredScale(llvm::ArrayRef<int64_t> dstShape, bool isMatrixA, bool isFloat4)
     {
         int64_t width = scaleCountK * scaleBlockWidth;
         int64_t height = scaleBlockHeight;
 
         int64_t dstWidth = dstShape[1];
         int64_t dstHeight = dstShape[0];
+        if (isFloat4) {
+            dstWidth *= 2;
+        }
         if (isMatrixA) {
             // dstShape MxK, scale MxK
             return llvm::SmallVector<int64_t>{
@@ -1149,6 +1179,8 @@ struct ConvertCopyL1ToL0MxScale : ConvertOp<asctile::CopyScaleOp> {
             targetType = rewriter.getType<ascendc::MxFloat8E5M2Type>();
         else if (isa<Float8E4M3FNType>(elementType))
             targetType = rewriter.getType<ascendc::MxFloat8E4M3Type>();
+        else if (ascendc::isFloat4Type(elementType))
+            targetType = elementType;
         else
             llvm_unreachable("unexpected type");
         auto srcType = src.getType();
@@ -1184,30 +1216,30 @@ struct ConvertCopyL1ToL0MxScale : ConvertOp<asctile::CopyScaleOp> {
         Value linearOffset = rewriter.create<arith::AddIOp>(loc, colOffset, rowOffset);
         Value readTensor = rewriter.create<ascendc::LocalTensorSubIndexOp>(loc, srcType, src, linearOffset);
 
+        bool isFp4 = ascendc::isFloat4Type(elementType);
         Value params = buildLoadData2DV2Params(
             rewriter, loc, consts, isTensorA, isTransposeAL0, isTransposeBL0, isTransposeBL1, cubeKBlockSize, srcShape,
-            dstShape);
+            dstShape, isFp4);
 
-        auto scaleDstShape = getRequiredScale(dstShape, isTensorA);
-        auto srcStride = static_cast<int64_t>(llvm::alignTo(scaleDstShape[1], cubeKBlockSize / scaleBlockWidth));
+        auto scaleDstShape = getRequiredScale(dstShape, isTensorA, isFp4);
         auto scaleBlocksY = static_cast<int64_t>(llvm::alignTo(scaleShape[0], scaleBlockHeight) / scaleBlockHeight);
         auto scaleBlocksX = static_cast<int64_t>(llvm::alignTo(scaleShape[1], scaleBlockWidth) / scaleBlockWidth);
+        auto srcStride =
+            static_cast<int64_t>(llvm::alignTo(scaleBlocksX, ascendc::cubeBlockSize)); // Stores in L1 as 16x32 blocks
         SmallVector<Value> srcScaleShape{consts.i32(scaleBlocksY), consts.i32(scaleBlocksX)};
-        Value blocksCount0 =
-            calculateCopyCount(rewriter, loc, scaleDstShape, srcScaleShape, scaleOffsets, ValueRange{}, 0);
-        Value blocksCount1 =
-            calculateCopyCount(rewriter, loc, scaleDstShape, srcScaleShape, scaleOffsets, ValueRange{}, 1);
+        // TBD: Handle somehow when copied part not fit completly inside of source tile
+        Value offsetX = rewriter.create<arith::DivSIOp>(loc, scaleOffsets[1], consts.i32(scaleBlockWidth));
+        Value offsetY = rewriter.create<arith::DivSIOp>(loc, scaleOffsets[0], consts.i32(scaleBlockHeight));
         auto loadDataMxParamsType = rewriter.getType<ascendc::LoadData2DMxParamsType>();
         Value loadMxParams = emitasc::InitStructBuilder(loadDataMxParamsType)
-                                 .addField("xStartPosition", scaleOffsets[0])
-                                 .addField("yStartPosition", scaleOffsets[1])
-                                 .addField("xStep", blocksCount0)
-                                 .addField("yStep", blocksCount1)
+                                 .addField("xStartPosition", offsetY)
+                                 .addField("yStartPosition", offsetX)
+                                 .addField("xStep", consts.i32(scaleDstShape[0]))
+                                 .addField("yStep", consts.i32(scaleDstShape[1]))
                                  .addField("srcStride", consts.i32(srcStride))
                                  .addField("dstStride", consts.i32(scaleDstShape[1]))
                                  .create(rewriter, loc);
         Value scale = rewriter.getRemappedValue(op.getScale());
-        scale = castTensor(rewriter, scale, rewriter.getType<Float8E8M0FNUType>());
         auto copyOp = rewriter.create<ascendc::LoadDataL0MxOp>(loc, dst2, readTensor, scale, params, loadMxParams);
         setCopyDirection(copyOp, src, dst);
         rewriter.replaceOp(op, dst);
@@ -1261,7 +1293,9 @@ struct ConvertLoadToL1MxScale : ConvertOp<asctile::LoadOp> {
         {
             ConvertRewriter::InsertionGuard guard(rewriter);
             rewriter.setInsertionPointToStart(ifFill.thenBlock());
-            Value dataSize = consts.i32(dstShape[0] * dstShape[1]);
+            uint64_t blocksX = llvm::alignTo(dstShape[1], ascendc::cubeBlockSize * 2);
+            uint64_t blocksY = llvm::alignTo(dstShape[0], ascendc::cubeBlockSize);
+            Value dataSize = consts.i32(static_cast<int64_t>(blocksX * blocksY / ascendc::ubBlockSize));
 
             // Workaround: AscendC::Fill<uint8_t> have no effect
             Value fillValue = consts.i32(float8e8m0fnFill);
@@ -1581,7 +1615,7 @@ struct ConvertReindex : ConvertOp<asctile::ReindexOp> {
         Value result = createTensorOp(rewriter, loc, op.getType()).getResult();
         auto elemSize = ascendc::getElementTypeSize(op.getSrc().getType());
         Value int32Index;
-        if (indexElementType.getIntOrFloatBitWidth() == 32) {
+        if (ascendc::getTypeSize(indexElementType) == sizeof(uint32_t)) {
             int32Index = indexTensor;
         } else {
             auto int32Tensor = createTensorOp(rewriter, loc, indexShape, i32Type);

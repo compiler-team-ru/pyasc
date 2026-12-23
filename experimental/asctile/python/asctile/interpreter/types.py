@@ -23,11 +23,8 @@ from .patch import override
 
 try:
     import ml_dtypes
-    ml_dtypes_map = {
-        name: np.dtype(getattr(ml_dtypes, name))
-        for name in DataType.support_types
-        if hasattr(ml_dtypes, name)
-    }
+    type_names = ("float8_e5m2", "float8_e4m3fn", "float8_e8m0fnu", "bfloat16")
+    ml_dtypes_map = {name: np.dtype(getattr(ml_dtypes, name)) for name in type_names if hasattr(ml_dtypes, name)}
 except ImportError:
     ml_dtypes_map = {}
 

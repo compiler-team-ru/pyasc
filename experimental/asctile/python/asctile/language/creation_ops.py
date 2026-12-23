@@ -17,7 +17,7 @@ from asc.language.core.utils import global_builder, require_jit
 
 from .local_tensor import LocalTensor, RoundMode
 from .tensor_location import TensorLocation
-from .utils import cast_tensor_location as cast_loc, check_bias, constant_tile, infer_common_dtype, splat_tile
+from .utils import cast_tensor_location as cast_loc, check_bias, constant_tile, infer_common_dtype, splat_tile, ceildiv
 from .validation import check_dtype, check_type, verify_shape
 
 
@@ -280,7 +280,8 @@ def cast(input: Union[LocalTensor, RuntimeNumeric], dtype: DataType,
     Creates a new tensor (or scalar) with the same shape but converted to the specified data type. If the input already
     has the target dtype, returns the input unchanged.
 
-    The supported data types are: ``int8``, ``int16``, ``int32``, ``int64``, ``float16``, ``bfloat16``, ``float32``.
+    The supported data types are: ``int8``, ``int16``, ``int32``, ``int64``, ``float16``, ``bfloat16``, ``float32``,
+        ``float8_e5m2``, ``float8_e4m3fn``, ``float4_e2m1fn_x2``, ``float4_e1m2fn_x2``.
 
     Args:
         input: The input tensor or scalar value to cast
@@ -304,6 +305,9 @@ def cast(input: Union[LocalTensor, RuntimeNumeric], dtype: DataType,
 
     Note:
         This function is also available as the ``.to()`` method on tensors: ``result.to(dtype)``.
+        Casting to/from `float4` change result size because two values packed in single element.
+        In this case innermost dimension increase x2 (for ``float4_e2m1fn_x2`` to ``bfloat16`` cast) or
+        decrease by half (for ``bfloat16`` to ``float4_e2m1fn_x2`` cast)
 
     Examples:
         Cast a tensor from float32 to float16: ::
@@ -340,9 +344,20 @@ def cast(input: Union[LocalTensor, RuntimeNumeric], dtype: DataType,
         return materialize_ir_value(input, dtype)
     if input.dtype == dtype:
         return input
-    ir_type = ir.clone_shaped_type(input.to_ir().get_type(), dtype.to_ir())
-    handle = global_builder.get_ir_builder().create_asctile_CastOp(ir_type, input.to_ir(), round_mode)
-    return cast_loc(LocalTensor(handle))
+    if (input.dtype == KT.float4_e2m1fn_x2 and dtype == KT.bfloat16) or\
+       (input.dtype == KT.bfloat16 and dtype == KT.float4_e2m1fn_x2):
+        result_shape = list(input.shape)
+        if dtype == KT.bfloat16:
+            result_shape[-1] *= 2
+        else:
+            result_shape[-1] = ceildiv(result_shape[-1], 2)
+        ir_type = asctile.ir.get_asctile_LocalTensorType(result_shape, dtype.to_ir(), TensorLocation.Auto)
+        handle = global_builder.get_ir_builder().create_asctile_CastPackedOp(ir_type, input.to_ir(), round_mode)
+        return cast_loc(LocalTensor(handle))
+    else:
+        ir_type = ir.clone_shaped_type(input.to_ir().get_type(), dtype.to_ir())
+        handle = global_builder.get_ir_builder().create_asctile_CastOp(ir_type, input.to_ir(), round_mode)
+        return cast_loc(LocalTensor(handle))
 
 
 @require_jit

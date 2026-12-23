@@ -35,7 +35,6 @@ registry.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Optional
 
@@ -53,17 +52,8 @@ class DataType:
     names raise ``ValueError``. Instances are read-only.
     """
 
-    __slots__ = ("_name", "_width_bits", "_kind", "_mlir", "_cpp", "_c0_element", "_aliases", "_mlir_min_version")
-
-    # Slot types (assigned once by _register at registry bootstrap).
-    _name: str
-    _width_bits: Optional[int]
-    _kind: "DataType.Kind"
-    _mlir: Optional[str]
-    _cpp: Optional[str]
-    _c0_element: Optional[int]
-    _aliases: tuple[str, ...]
-    _mlir_min_version: Optional[tuple[int, int]]
+    __slots__ = ("_name", "_width_bits", "_kind", "_mlir", "_cpp", "_c0_element", "_aliases", "_type_builder",
+                 "_value_builder")
 
     class Kind(Enum):
         Any = ""
@@ -71,33 +61,16 @@ class DataType:
         Float = "float"
         UInt = "uint"
 
-    @dataclass
-    class BuiltinType:
-        factory: Optional[str]
-        value_factory: Optional[str]
-        bitwidth: Optional[int]
-        kind: DataType.Kind
-
-    support_types = {
-        "void": BuiltinType("get_none_type", None, None, Kind.Any),
-        "int1": BuiltinType("get_i1_type", "get_i1", 1, Kind.Int),
-        "int8": BuiltinType("get_i8_type", "get_i8", 8, Kind.Int),
-        "int16": BuiltinType("get_i16_type", "get_i16", 16, Kind.Int),
-        "int32": BuiltinType("get_i32_type", "get_i32", 32, Kind.Int),
-        "int64": BuiltinType("get_i64_type", "get_i64", 64, Kind.Int),
-        "uint8": BuiltinType("get_ui8_type", "get_ui8", 8, Kind.UInt),
-        "uint16": BuiltinType("get_ui16_type", "get_ui16", 16, Kind.UInt),
-        "uint32": BuiltinType("get_ui32_type", "get_ui32", 32, Kind.UInt),
-        "uint64": BuiltinType("get_ui64_type", "get_ui64", 64, Kind.UInt),
-        "float16": BuiltinType("get_f16_type", "get_f16", 16, Kind.Float),
-        "bfloat16": BuiltinType("get_bf16_type", "get_bf16", 16, Kind.Float),
-        "float32": BuiltinType("get_f32_type", "get_f32", 32, Kind.Float),
-        "float64": BuiltinType("get_f64_type", "get_f64", 64, Kind.Float),
-        "fp8_e4m3fn": BuiltinType("get_f8e4m3fn_type", "get_f8e4m3fn", 8, Kind.Float),
-        "fp8_e5m2": BuiltinType("get_f8e5m2_type", "get_f8e5m2", 8, Kind.Float),
-    }
-    support_types["float8_e4m3fn"] = support_types["fp8_e4m3fn"]
-    support_types["float8_e5m2"] = support_types["fp8_e5m2"]
+    # Slot types (assigned once by _register at registry bootstrap).
+    _name: str
+    _width_bits: Optional[int]
+    _kind: Kind
+    _mlir: Optional[str]
+    _cpp: Optional[str]
+    _c0_element: Optional[int]
+    _aliases: tuple[str, ...]
+    _type_builder: Optional[str]
+    _value_builder: Optional[str]
 
     def __new__(cls, name: str) -> "DataType":
         if not isinstance(name, str):
@@ -138,7 +111,7 @@ class DataType:
         ``asc._C`` / libpyasc toolchain is older, tracing fails with an
         explicit version error instead of silently emitting the wrong type.
         """
-        return self._mlir_min_version
+        return None
 
     @property
     def cpp(self) -> Optional[str]:
@@ -214,11 +187,7 @@ class DataType:
         from .utils import global_builder
 
         builder = global_builder.get_ir_builder()
-        try:
-            factory_name = self.support_types[self.name].factory
-        except KeyError:
-            raise ValueError(f"Unsupported DataType name: {self.name}") from None
-        return getattr(builder, factory_name)()
+        return getattr(builder, self._type_builder)()
 
     @classmethod
     def from_ir(cls, ir_type) -> "DataType":
@@ -260,45 +229,32 @@ _K = DataType.Kind
 _Spec = tuple[str, Optional[int], "DataType.Kind", Optional[str], Optional[str], Optional[int], tuple[str, ...],
               Optional[tuple[int, int]]]
 _SPECS: tuple[_Spec, ...] = (
-    ("void", None, _K.Any, None, "void", None, (), None),
-    ("int1", 1, _K.Int, "i1", None, None, ("bit", ), None),
-    ("int8", 8, _K.Int, "i8", "int8_t", 32, ("i8", "bool_"), None),
-    ("int16", 16, _K.Int, "i16", "int16_t", 16, ("i16", ), None),
-    ("int32", 32, _K.Int, "i32", "int32_t", 8, ("i32", "int_"), None),
-    ("int64", 64, _K.Int, "i64", "int64_t", 4, ("i64", ), None),
-    ("uint8", 8, _K.UInt, "ui8", "uint8_t", 32, ("u8", ), None),
-    ("uint16", 16, _K.UInt, "ui16", "uint16_t", 16, ("u16", ), None),
-    ("uint32", 32, _K.UInt, "ui32", "uint32_t", 8, ("u32", ), None),
-    ("uint64", 64, _K.UInt, "ui64", "uint64_t", 4, ("u64", ), None),
-    ("float16", 16, _K.Float, "f16", "half", 16, ("f16", ), None),
-    ("bfloat16", 16, _K.Float, "bf16", "bfloat16_t", 16, ("bf16", ), None),
-    ("float32", 32, _K.Float, "f32", "float", 8, ("f32", "float_"), None),
-    ("float64", 64, _K.Float, "f64", "double", None, ("f64", ), None),
-    # Tensor API only (Cube low-precision); no SIMD/SIMT lowering today.
-    # int4 emits "int4b_t" — the only 4-bit integer the asc-devkit headers
-    # declare; the historical "int4_t" spelling never existed and is gone.
-    ("int4", 4, _K.Int, "i4", "int4b_t", 32, ("i4", ), None),
-    # fp8 family (asc-devkit common_types.h; C0_ELEMENT = 32/sizeof = 32).
-    ("fp8_e4m3fn", 8, _K.Float, "f8E4M3FN", "fp8_e4m3fn_t", 32, ("float8_e4m3fn", "float8_e4m3fn_t", "float8_e4m3_t"),
-     None),
-    ("fp8_e5m2", 8, _K.Float, "f8E5M2", "fp8_e5m2_t", 32, ("float8_e5m2", "float8_e5m2_t"), None),
-    # OCP MX scale format. Upstream carries it as the builtin f8E8M0FNU from
-    # LLVM 20 only, and this checkout pins 19.1.7, so the te dialect carries it
-    # as its own element type (!te.fp8_e8m0) the way it carries hif8 — an
-    # honest spelling on both toolchains rather than one that parses only after
-    # an upgrade. The AscendC spelling is fp8_e8m0_t either way, which is what
-    # the devkit's l1_to_l0scalea reinterprets its buffers to.
-    ("fp8_e8m0", 8, _K.Float, "!te.fp8_e8m0", "fp8_e8m0_t", 32, ("fp8", "float8_e8m0_t"), None),
-    # Huawei HiFloat8 (hif8): a tapered-precision 8-bit float no upstream MLIR
-    # builtin represents at any version, so the te dialect carries it as its own
-    # element type (!te.hif8) — an honest spelling, never a look-alike OCP fp8
-    # substitution. C0_ELEMENT = 32/1 = 32, like the other 1-byte types.
-    ("hifloat8", 8, _K.Float, "!te.hif8", "hifloat8_t", 32, ("hif8", ), None),
-    # fp4x2 (packed 2×4-bit, IsB4Type → C0 64). f4E2M1FN entered MLIR in LLVM 21.
-    # MLIR has no E1M2 float format at any version, so fp4x2_e1m2 is registered
-    # for completeness (real asc-devkit type) with no MLIR spelling.
-    ("fp4", 4, _K.Float, "f4E2M1FN", "fp4x2_e2m1_t", 64, ("f4", "fp4x2_e2m1", "float4_e2m1x2_t"), (21, 0)),
-    ("fp4x2_e1m2", 4, _K.Float, None, "fp4x2_e1m2_t", 64, ("float4_e1m2x2_t", ), None),
+    ("void", None, _K.Any, None, "void", None, (), "get_none_type", None),
+    ("int1", 1, _K.Int, "i1", None, None, ("bit", ), "get_i1_type", "get_i1"),
+    ("int8", 8, _K.Int, "i8", "int8_t", 32, ("i8", "bool_"), "get_i8_type", "get_i8"),
+    ("int16", 16, _K.Int, "i16", "int16_t", 16, ("i16", ), "get_i16_type", "get_i16"),
+    ("int32", 32, _K.Int, "i32", "int32_t", 8, ("i32", "int_"), "get_i32_type", "get_i32"),
+    ("int64", 64, _K.Int, "i64", "int64_t", 4, ("i64", ), "get_i64_type", "get_i64"),
+    ("uint8", 8, _K.UInt, "ui8", "uint8_t", 32, ("u8", ), "get_ui8_type", "get_ui8"),
+    ("uint16", 16, _K.UInt, "ui16", "uint16_t", 16, ("u16", ), "get_ui16_type", "get_ui16"),
+    ("uint32", 32, _K.UInt, "ui32", "uint32_t", 8, ("u32", ), "get_ui32_type", "get_ui32"),
+    ("uint64", 64, _K.UInt, "ui64", "uint64_t", 4, ("u64", ), "get_ui64_type", "get_ui64"),
+    ("float16", 16, _K.Float, "f16", "half", 16, ("f16", ), "get_f16_type", "get_f16"),
+    ("bfloat16", 16, _K.Float, "bf16", "bfloat16_t", 16, ("bf16", ), "get_bf16_type", "get_bf16"),
+    ("float32", 32, _K.Float, "f32", "float", 8, ("f32", "float_"), "get_f32_type", "get_f32"),
+    ("float64", 64, _K.Float, "f64", "double", None, ("f64", ), "get_f64_type", "get_f64"),
+    ("int4", 4, _K.Int, "i4", "int4b_t", 32, ("i4", ), "", None),
+    ("float8_e4m3fn", 8, _K.Float, "f8E4M3FN", "fp8_e4m3fn_t", 32, ("float8_e4m3fn", "float8_e4m3fn_t", "float8_e4m3_t",
+                                                                    "fp8_e4m3fn"), "get_f8e4m3fn_type", "get_f8e4m3fn"),
+    ("float8_e5m2", 8, _K.Float, "f8E5M2", "fp8_e5m2_t", 32, ("fp8_e5m2", "float8_e5m2_t"), "get_f8e5m2_type",
+     "get_f8e5m2"),
+    ("float8_e8m0fnu", 8, _K.Float, "!te.fp8_e8m0", "fp8_e8m0_t", 32, ("fp8", "float8_e8m0_t", "fp8_e8m0"),
+     "get_f8e8m0fnu_type", None),
+    ("hifloat8", 8, _K.Float, "!te.hif8", "hifloat8_t", 32, ("hif8", ), None, None),
+    ("float4_e2m1fn_x2", 4, _K.Float, "f4E2M1FN", "fp4x2_e2m1_t", 64, ("f4", "fp4", "fp4x2_e2m1", "float4_e2m1x2_t"),
+     "get_f4e2m1fn_x2_type", None),
+    ("float4_e1m2fn_x2", 4, _K.Float, None, "fp4x2_e1m2_t", 64, ("float4_e1m2x2_t", "fp4x2_e1m2"),
+     "get_f4e1m2fn_x2_type", None),
 )
 
 _REGISTRY: dict[str, DataType] = {}
@@ -306,8 +262,8 @@ _CANONICAL: dict[str, DataType] = {}
 
 
 def _register(name: str, width_bits: Optional[int], kind: DataType.Kind, mlir: Optional[str], cpp: Optional[str],
-              c0_element: Optional[int], aliases: tuple[str, ...], mlir_min_version: Optional[tuple[int,
-                                                                                                    int]]) -> DataType:
+              c0_element: Optional[int], aliases: tuple[str, ...], type_builder: Optional[str],
+              value_builder: Optional[str]) -> DataType:
     dt = object.__new__(DataType)
     dt._name = name
     dt._width_bits = width_bits
@@ -316,7 +272,8 @@ def _register(name: str, width_bits: Optional[int], kind: DataType.Kind, mlir: O
     dt._cpp = cpp
     dt._c0_element = c0_element
     dt._aliases = aliases
-    dt._mlir_min_version = mlir_min_version
+    dt._type_builder = type_builder
+    dt._value_builder = value_builder
     _CANONICAL[name] = dt
     for key in dt.keys:
         existing = _REGISTRY.get(key)
@@ -346,11 +303,11 @@ bfloat16 = _CANONICAL["bfloat16"]
 float32 = _CANONICAL["float32"]
 float64 = _CANONICAL["float64"]
 int4 = _CANONICAL["int4"]
-fp4 = _CANONICAL["fp4"]
-fp4x2_e1m2 = _CANONICAL["fp4x2_e1m2"]
-fp8_e4m3fn = _CANONICAL["fp8_e4m3fn"]
-fp8_e5m2 = _CANONICAL["fp8_e5m2"]
-fp8_e8m0 = _CANONICAL["fp8_e8m0"]
+float4_e2m1fn_x2 = _CANONICAL["float4_e2m1fn_x2"]
+float4_e1m2fn_x2 = _CANONICAL["float4_e1m2fn_x2"]
+float8_e4m3fn = _CANONICAL["float8_e4m3fn"]
+float8_e5m2 = _CANONICAL["float8_e5m2"]
+float8_e8m0fnu = _CANONICAL["float8_e8m0fnu"]
 hifloat8 = _CANONICAL["hifloat8"]
 
 # Historical alias references (same instances).
@@ -360,8 +317,11 @@ int_ = int32
 half = float16
 float_ = float32
 double = float64
-float8_e4m3fn = fp8_e4m3fn
-float8_e5m2 = fp8_e5m2
+fp8_e4m3fn = float8_e4m3fn
+fp8_e5m2 = float8_e5m2
+fp4 = float4_e2m1fn_x2
+fp4x2_e1m2 = float4_e1m2fn_x2
+fp8_e8m0 = float8_e8m0fnu
 
 
 class KnownTypes:
@@ -389,6 +349,9 @@ class KnownTypes:
     double = double
     float8_e4m3fn = float8_e4m3fn
     float8_e5m2 = float8_e5m2
+    float8_e8m0fnu = float8_e8m0fnu
+    float4_e2m1fn_x2 = float4_e2m1fn_x2
+    float4_e1m2fn_x2 = float4_e1m2fn_x2
 
 
 _MLIR_PARSE_CACHE: dict[str, tuple[int, bool]] = {}

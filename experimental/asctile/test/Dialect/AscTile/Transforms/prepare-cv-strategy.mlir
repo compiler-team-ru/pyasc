@@ -217,3 +217,39 @@ func.func @prepare_split_across_strategies_loop(%arg0: tensor<32x128xf32, #ascti
   asctile.store %0, %arg2[%c0_i32, %c0_i32] : tensor<32x128xf32, #asctile.local<UB>>, tensor<32x128xf32, #asctile.global>
   return
 }
+
+//CHECK-LABEL:  func.func @cast_packed_split_bf16_fp4(%arg0: tensor<128x!ascendc.f4E2M1x2, #asctile.local<L0C>>, %arg1: tensor<256xbf16, #asctile.global>) {
+//CHECK:          %0 = asctile.cv_strategy <split_by_n> -> tensor<256xbf16, #asctile.local<UB>> {
+//CHECK:          %1 = asctile.copy %arg0[%c0_i32] {asctile.need_split = #asctile.distrib_mode<split_by_n>, asctile.split_shape = array<i64: 64>} : tensor<128x!ascendc.f4E2M1x2, #asctile.local<L0C>>, tensor<128x!ascendc.f4E2M1x2, #asctile.local<UB>>
+//CHECK:          %2 = asctile.cast_packed <default> %1 {asctile.need_split = #asctile.distrib_mode<split_by_n>, asctile.split_shape = array<i64: 128>} : tensor<128x!ascendc.f4E2M1x2, #asctile.local<UB>> to tensor<256xbf16, #asctile.local<UB>>
+//CHECK:          asctile.store
+//CHECK-SAME: {asctile.need_split = #asctile.distrib_mode<split_by_n>, asctile.split_shape = array<i64: 128>}
+//CHECK-SAME: tensor<256xbf16, #asctile.local<UB>>, tensor<256xbf16, #asctile.global>
+//CHECK:    return
+func.func @cast_packed_split_bf16_fp4(%arg0: tensor<128x!ascendc.f4E2M1x2, #asctile.local<L0C>>, %arg1: tensor<256xbf16, #asctile.global>) {
+  %c0_i32 = arith.constant 0 : i32
+  %1 = asctile.cv_strategy <split_by_n> -> tensor<256xbf16, #asctile.local<UB>> {
+    %2 = asctile.copy %arg0[%c0_i32] : tensor<128x!ascendc.f4E2M1x2, #asctile.local<L0C>>, tensor<128x!ascendc.f4E2M1x2, #asctile.local<UB>>
+    %3 = asctile.cast_packed <default> %2 : tensor<128x!ascendc.f4E2M1x2, #asctile.local<UB>> to tensor<256xbf16, #asctile.local<UB>>
+    asctile.yield %3 : tensor<256xbf16, #asctile.local<UB>>
+  }
+  asctile.store %1, %arg1[%c0_i32, %c0_i32] : tensor<256xbf16, #asctile.local<UB>>, tensor<256xbf16, #asctile.global>
+  return
+}
+
+//CHECK-LABEL:  func.func @cast_packed_split_fp4_bf16(%arg0: tensor<128xbf16, #asctile.local<L0C>>, %arg1: tensor<64x!ascendc.f4E2M1x2, #asctile.global>) {
+//CHECK:    %0 = asctile.cv_strategy <split_by_n> -> tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>> {
+//CHECK:      %1 = asctile.copy %arg0[%c0_i32] {asctile.need_split = #asctile.distrib_mode<split_by_n>, asctile.split_shape = array<i64: 64>} : tensor<128xbf16, #asctile.local<L0C>>, tensor<128xbf16, #asctile.local<UB>>
+//CHECK:      %2 = asctile.cast_packed <default> %1 {asctile.need_split = #asctile.distrib_mode<split_by_n>, asctile.split_shape = array<i64: 32>} : tensor<128xbf16, #asctile.local<UB>> to tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>>
+//CHECK:    asctile.store %0, %arg1[%c0_i32, %c0_i32] {asctile.need_split = #asctile.distrib_mode<split_by_n>, asctile.split_shape = array<i64: 32>} : tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>>, tensor<64x!ascendc.f4E2M1x2, #asctile.global>
+//CHECK:    return
+func.func @cast_packed_split_fp4_bf16(%arg0: tensor<128xbf16, #asctile.local<L0C>>, %arg1: tensor<64x!ascendc.f4E2M1x2, #asctile.global>) {
+  %c0_i32 = arith.constant 0 : i32
+  %1 = asctile.cv_strategy <split_by_n> -> tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>> {
+    %2 = asctile.copy %arg0[%c0_i32] : tensor<128xbf16, #asctile.local<L0C>>, tensor<128xbf16, #asctile.local<UB>>
+    %3 = asctile.cast_packed <default> %2 : tensor<128xbf16, #asctile.local<UB>> to tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>>
+    asctile.yield %3 : tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>>
+  }
+  asctile.store %1, %arg1[%c0_i32, %c0_i32] : tensor<64x!ascendc.f4E2M1x2, #asctile.local<UB>>, tensor<64x!ascendc.f4E2M1x2, #asctile.global>
+  return
+}

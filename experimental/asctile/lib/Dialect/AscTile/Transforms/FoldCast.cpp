@@ -11,6 +11,7 @@
 #include "asctile/Dialect/AscTile/IR/AscTile.h"
 #include "asctile/Dialect/AscTile/Transforms/Passes.h"
 
+#include "ascir/Dialect/Asc/IR/Asc.h"
 #include "ascir/Support/MLIRCompat.h"
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -70,6 +71,9 @@ bool isCastSupported(Type srcType, Type dstType)
                 (isa<Float32Type>(srcType) && isa<Float8E4M3FNType, Float8E5M2Type>(dstType) ||
                  (isa<Float8E4M3FNType, Float8E5M2Type>(srcType) && isa<Float32Type>(dstType))));
     }
+    if ((isa<BFloat16Type>(srcType) && ascendc::isFloat4Type(dstType)) ||
+        (isa<BFloat16Type>(dstType) && ascendc::isFloat4Type(srcType)))
+        return true;
 
     return false;
 }
@@ -90,6 +94,8 @@ struct FoldCastPattern : OpRewritePattern<asctile::CastOp> {
         if (op.getRoundMode() != defOp.getRoundMode())
             return failure();
         if (!isCastSupported(defOp.getIn().getType(), op.getType()))
+            return failure();
+        if (defOp.getIn().getType().getShape() != op.getType().getShape())
             return failure();
         rewriter.replaceOpWithNewOp<asctile::CastOp>(op, op.getType(), defOp.getIn(), defOp.getRoundMode());
         return success();
