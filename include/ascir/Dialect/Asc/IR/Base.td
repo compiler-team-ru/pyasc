@@ -310,6 +310,12 @@ class VecScalarRegOp<string baseMnemonic, string apiName, list<Trait> traits = [
                    AscendC_MaskReg:$maskReg);
 }
 
+class ReduceRegOp<string baseMnemonic, string apiName, list<Trait> traits = []>
+    : RegOp<baseMnemonic # "_reg", apiName, [ReduceRegOpInterface] # traits> {
+  let description = "`AscendC::Reg::" # apiName # "` is a reduce register API operation.\n";
+  let arguments = (ins AscendC_RegTensor:$dstReg, AscendC_RegTensor:$srcReg, AscendC_MaskReg:$maskReg);
+}
+
 //===----------------------------------------------------------------------===//
 // Math library operations
 //===----------------------------------------------------------------------===//

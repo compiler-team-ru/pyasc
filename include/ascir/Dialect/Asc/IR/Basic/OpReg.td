@@ -70,17 +70,13 @@ def ShiftRightsRegOp : VecScalarRegOp<"shift_rights", "ShiftRights">;
 // Reduce register API operations
 //===----------------------------------------------------------------------===//
 
-def ReduceMaxRegOp : RegOp<"reduce_max_reg", "ReduceMax"> {
-  let arguments = (ins AscendC_RegTensor:$dstReg, AscendC_RegTensor:$srcReg, AscendC_MaskReg:$maskReg);
-}
+def ReduceMaxRegOp : ReduceRegOp<"reduce_max", "ReduceMax">;
+def ReduceSumRegOp : ReduceRegOp<"reduce_sum", "ReduceSum">;
+def ReduceMinRegOp : ReduceRegOp<"reduce_min", "ReduceMin">;
 
-def ReduceSumRegOp : RegOp<"reduce_sum_reg", "ReduceSum"> {
-  let arguments = (ins AscendC_RegTensor:$dstReg, AscendC_RegTensor:$srcReg, AscendC_MaskReg:$maskReg);
-}
-
-def ReduceMinRegOp : RegOp<"reduce_min_reg", "ReduceMin"> {
-  let arguments = (ins AscendC_RegTensor:$dstReg, AscendC_RegTensor:$srcReg, AscendC_MaskReg:$maskReg);
-}
+//===----------------------------------------------------------------------===//
+// Duplicate register API operations
+//===----------------------------------------------------------------------===//
 
 def DuplicateRegOp : RegOp<"duplicate_reg", "Duplicate"> {
   let arguments = (ins AscendC_RegTensor:$dstReg, AnyType:$srcReg, AscendC_MaskReg:$maskReg);

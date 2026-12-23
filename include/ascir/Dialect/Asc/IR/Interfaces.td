@@ -262,6 +262,11 @@ def VecScalarRegOpInterface : AscendC_OpInterface<"VecScalarRegOp", [RegOpInterf
   let methods = [getDstReg, getSrcReg, getScalar, getMaskReg];
 }
 
+def ReduceRegOpInterface : AscendC_OpInterface<"ReduceRegOp", [RegOpInterface]> {
+  let description = "Reduction operation (register API)";
+  let methods = [getDstReg, getSrcReg, getMaskReg];
+}
+
 //===----------------------------------------------------------------------===//
 // Math library operations
 //===----------------------------------------------------------------------===//
