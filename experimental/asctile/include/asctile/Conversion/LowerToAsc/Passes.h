@@ -22,13 +22,10 @@ namespace asclower {
 std::unique_ptr<Pass> createDisplaceConcatPass();
 std::unique_ptr<Pass> createExpandMaskPass();
 std::unique_ptr<Pass> createExpandMathPass();
-std::unique_ptr<Pass> createLowerArithPass();
-std::unique_ptr<Pass> createLowerArithBinaryPass();
 std::unique_ptr<Pass> createLowerAscTilePass();
 std::unique_ptr<Pass> createLowerAscTileDataTransferPass();
 std::unique_ptr<Pass> createLowerAscTileToBasicPass();
 std::unique_ptr<Pass> createLowerAtomicPass();
-std::unique_ptr<Pass> createLowerMathPass();
 std::unique_ptr<Pass> createLowerSCFPass();
 std::unique_ptr<Pass> createLowerTensorPass();
 std::unique_ptr<Pass> createRealizeConversionCastPass();

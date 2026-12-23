@@ -187,6 +187,25 @@ struct ConvertFill : ConvertOp<ascbuf::FillOp> {
     }
 };
 
+struct ConvertBitcast : ConvertOp<arith::BitcastOp> {
+    using ConvertOp<arith::BitcastOp>::ConvertOp;
+
+    LogicalResult matchAndRewrite(arith::BitcastOp op, ConvertRewriter& rewriter) const override
+    {
+        Type resultType = typeConverter->convertType(op.getType());
+        Value input = rewriter.getRemappedValue(op.getIn());
+        if (isa<ascendc::LocalTensorType>(resultType)) {
+            rewriter.replaceOpWithNewOp<ascendc::LocalTensorReinterpretCastOp>(op, resultType, input);
+            return success();
+        }
+        if (isa<ascendc::GlobalTensorType>(resultType)) {
+            rewriter.replaceOpWithNewOp<ascendc::GlobalTensorReinterpretCastOp>(op, resultType, input);
+            return success();
+        }
+        return failure();
+    }
+};
+
 struct ConvertAlloca : ConvertOp<memref::AllocaOp> {
     using ConvertOp<memref::AllocaOp>::ConvertOp;
 
@@ -207,6 +226,7 @@ struct LowerAscBufPass : public ascbuf::impl::LowerAscBufBase<LowerAscBufPass> {
         MLIRContext* context = &getContext();
         ConversionTarget target(*context);
         target.addLegalDialect<ascendc::AscendCDialect, arith::ArithDialect>();
+        target.addDynamicallyLegalOp<arith::BitcastOp>([&converter](Operation* op) { return converter.isLegal(op); });
         target.addLegalOp<UnrealizedConversionCastOp>();
         target.addIllegalOp<memref::AllocaOp>();
         target.addIllegalOp<ascbuf::ElementwiseOp, ascbuf::FillOp>();
@@ -228,7 +248,7 @@ struct LowerAscBufPass : public ascbuf::impl::LowerAscBufBase<LowerAscBufPass> {
             ConvertUnaryMath<Kind::Cosh, ascendc::CoshOp>, ConvertUnaryMath<Kind::Tanh, ascendc::TanhOp>,
             ConvertUnaryMath<Kind::Ceil, ascendc::CeilOp>, ConvertUnaryMath<Kind::Floor, ascendc::FloorOp>,
             ConvertUnaryMath<Kind::Round, ascendc::RoundOp>, ConvertUnaryMath<Kind::Log2, ascendc::Log2Op>,
-            ConvertSelect, ConvertCompare, ConvertFill, ConvertAlloca
+            ConvertSelect, ConvertCompare, ConvertFill, ConvertAlloca, ConvertBitcast
             //
             >(converter, context);
         if (applyPartialConversion(funcOp, target, std::move(patterns)).failed())

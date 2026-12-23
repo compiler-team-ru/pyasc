@@ -8,19 +8,6 @@
 
 // RUN: asctile-opt -asclower-asctile-to-basic -canonicalize -split-input-file %s | FileCheck %s
 
-
-// CHECK-LABEL: func.func @lower_relu(%arg0: tensor<32xf32, #asctile.local<UB>>) -> tensor<32xf32, #asctile.local<UB>> {
-// CHECK:       %0 = builtin.unrealized_conversion_cast %arg0 : tensor<32xf32, #asctile.local<UB>> to !ascendc.local_tensor<32xf32>
-// CHECK-NEXT:  %1 = ascendc.local_tensor_auto veccalc() : <32xf32>
-// CHECK-NEXT:  %2 = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<32xf32> to tensor<32xf32, #asctile.local<UB>>
-// CHECK-NEXT:  ascendc.relu_l2 %1, %0, %c32_i64 : !ascendc.local_tensor<32xf32>, !ascendc.local_tensor<32xf32>, i64
-// CHECK-NEXT:  return %2 : tensor<32xf32, #asctile.local<UB>>
-// CHECK-NEXT:}
-func.func @lower_relu(%arg0: tensor<32xf32, #asctile.local<UB>>) -> tensor<32xf32, #asctile.local<UB>> {
-  %0 = asctile.relu %arg0 : tensor<32xf32, #asctile.local<UB>>
-  return %0 : tensor<32xf32, #asctile.local<UB>>
-}
-
 // CHECK-LABEL: func.func @lower_fused_exp_sub(%arg0: tensor<777xf32, #asctile.local<UB>>, %arg1: tensor<777xf32, #asctile.local<UB>>) -> tensor<777xf32, #asctile.local<UB>> {
 // CHECK:       %[[RHS:.*]] = builtin.unrealized_conversion_cast %arg1 : tensor<777xf32, #asctile.local<UB>> to !ascendc.local_tensor<777xf32>
 // CHECK-NEXT:  %[[LHS:.*]] = builtin.unrealized_conversion_cast %arg0 : tensor<777xf32, #asctile.local<UB>> to !ascendc.local_tensor<777xf32>
@@ -394,19 +381,6 @@ func.func @lower_divs(%arg0: tensor<4x256xf32, #asctile.local<UB>>, %arg1: f32) 
   %0 = asctile.divs %arg0, %arg1 : tensor<4x256xf32, #asctile.local<UB>>
   return %0 : tensor<4x256xf32, #asctile.local<UB>>
 }
-
-// CHECK-LABEL: func.func @lower_bitwise_not(%arg0: tensor<32xi32, #asctile.local<UB>>) -> tensor<32xi32, #asctile.local<UB>> {
-// CHECK:       %0 = builtin.unrealized_conversion_cast %arg0 : tensor<32xi32, #asctile.local<UB>> to !ascendc.local_tensor<32xi32>
-// CHECK-NEXT:  %1 = ascendc.local_tensor_auto veccalc() : <32xi32>
-// CHECK-NEXT:  %2 = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<32xi32> to tensor<32xi32, #asctile.local<UB>>
-// CHECK-NEXT:  ascendc.not_l2 %1, %0, %c32_i64 : !ascendc.local_tensor<32xi32>, !ascendc.local_tensor<32xi32>, i64
-// CHECK-NEXT:  return %2 : tensor<32xi32, #asctile.local<UB>>
-// CHECK-NEXT:}
-func.func @lower_bitwise_not(%arg0: tensor<32xi32, #asctile.local<UB>>) -> tensor<32xi32, #asctile.local<UB>> {
-  %0 = asctile.bitwise_not %arg0 : tensor<32xi32, #asctile.local<UB>>
-  return %0 : tensor<32xi32, #asctile.local<UB>>
-}
-
 
 // CHECK-LABEL: func.func @lower_cmps_f32(%arg0: tensor<16xf32, #asctile.local<UB>>, %arg1: f32) -> tensor<16xi1, #asctile.local<UB>> {
 // CHECK:       %0 = builtin.unrealized_conversion_cast %arg0 : tensor<16xf32, #asctile.local<UB>> to !ascendc.local_tensor<16xf32>

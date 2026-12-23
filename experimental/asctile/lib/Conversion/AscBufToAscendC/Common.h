@@ -18,41 +18,12 @@
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/IR/BuiltinTypes.h"
 #include "mlir/Transforms/DialectConversion.h"
+#include "llvm/Support/MathExtras.h"
 
 #include <optional>
 
 namespace mlir {
 namespace ascbuf {
-
-struct BufferTypeConverter : public TypeConverter {
-    static Value addUnrealizedCast(OpBuilder& builder, Type type, ValueRange inputs, Location loc)
-    {
-        return builder.create<UnrealizedConversionCastOp>(loc, type, inputs).getResult(0);
-    }
-
-    BufferTypeConverter()
-    {
-        addConversion([](Type type) { return std::optional<Type>{type}; });
-        addConversion([](asctile::LocalTensorType type) {
-            return ascendc::LocalTensorType::get(type.getShape(), type.getElementType());
-        });
-        addConversion([](asctile::GlobalTensorType type) {
-            return ascendc::GlobalTensorType::get(type.getShape(), type.getElementType());
-        });
-        addConversion([](MemRefType type) -> Type {
-            auto attr = dyn_cast_if_present<IntegerAttr>(type.getMemorySpace());
-            using AS = ascendc::AddressSpace;
-            if (auto as = attr ? static_cast<AS>(attr.getValue().getSExtValue()) : AS::Default; as != AS::Default) {
-                if (as == AS::gm)
-                    return ascendc::GlobalTensorType::get(type.getShape(), type.getElementType());
-                return ascendc::LocalTensorType::get(type.getShape(), type.getElementType());
-            }
-            return type;
-        });
-        addSourceMaterialization(addUnrealizedCast);
-        addTargetMaterialization(addUnrealizedCast);
-    }
-};
 
 struct I1ReplacementType {
     using Int = int8_t;
@@ -66,6 +37,48 @@ struct I1ReplacementType {
         : iType(IntegerType::get(context, width, IntegerType::Signless)),
           uiType(IntegerType::get(context, width, IntegerType::Unsigned))
     {}
+};
+
+struct BufferTypeConverter : public TypeConverter {
+    static Value addUnrealizedCast(OpBuilder& builder, Type type, ValueRange inputs, Location loc)
+    {
+        return builder.create<UnrealizedConversionCastOp>(loc, type, inputs).getResult(0);
+    }
+
+    BufferTypeConverter()
+    {
+        addConversion([](Type type) { return std::optional<Type>{type}; });
+        addConversion([](asctile::LocalTensorType type) {
+            auto elementType = type.getElementType();
+            SmallVector<int64_t, 4> shape(type.getShape());
+            if (elementType.isInteger(1)) {
+                I1ReplacementType replType(type.getContext());
+                shape = {static_cast<int64_t>(llvm::divideCeil(type.getNumElements(), replType.width))};
+                elementType = replType.iType;
+            }
+            return ascendc::LocalTensorType::get(shape, elementType);
+        });
+        addConversion([](asctile::GlobalTensorType type) {
+            return ascendc::GlobalTensorType::get(type.getShape(), type.getElementType());
+        });
+        addConversion([](MemRefType type) -> Type {
+            if (type.getElementType().isInteger(1)) {
+                I1ReplacementType replType(type.getContext());
+                auto numElements = static_cast<int64_t>(llvm::divideCeil(type.getNumElements(), replType.width));
+                type = MemRefType::get({numElements}, replType.iType, AffineMap{}, type.getMemorySpace());
+            }
+            auto attr = dyn_cast_if_present<IntegerAttr>(type.getMemorySpace());
+            using AS = ascendc::AddressSpace;
+            if (auto as = attr ? static_cast<AS>(attr.getValue().getSExtValue()) : AS::Default; as != AS::Default) {
+                if (as == AS::gm)
+                    return ascendc::GlobalTensorType::get(type.getShape(), type.getElementType());
+                return ascendc::LocalTensorType::get(type.getShape(), type.getElementType());
+            }
+            return type;
+        });
+        addSourceMaterialization(addUnrealizedCast);
+        addTargetMaterialization(addUnrealizedCast);
+    }
 };
 
 using ConvertRewriter = ConversionPatternRewriter;

@@ -188,14 +188,16 @@ Other options in @python/asctile/runtime/compiler.py (CompileOptions dataclass).
 ### Compilation Pipeline
 1. Python AST → asctile MLIR (FunctionVisitor in `../../python/asc/codegen/`)
 2. AscTile passes (unrolling, loop transforms, math specialization)
-3. LowerToAsc conversion passes (asctile → asc dialect)
-4. Asc passes (UB allocation, sync insertion, boilerplate generation)
-5. CodeEmitter (asc MLIR → Ascend C source)
-6. Bisheng compiler (Ascend C → .o binary)
+3. AscBuf conversion passes (elementwise/math operations → ascbuf → ascendc)
+4. LowerToAsc conversion passes (remaining asctile → asc dialect operations)
+5. Asc passes (UB allocation, sync insertion, boilerplate generation)
+6. CodeEmitter (asc MLIR → Ascend C source)
+7. Bisheng compiler (Ascend C → .o binary)
 
 ### Key MLIR Passes
 - **AscTile**: UnrollLoop, PromotePureOps, TransformMathOps, LegalizeMatmul, FoldCast
-- **LowerToAsc**: LowerAscTile, LowerAscTileDataTransfer, LowerArith, LowerMath, LowerSCF, LowerAtomic
+- **AscBuf**: TileToBuf, Bufferize, LowerAscBuf, LowerAscBufCopy
+- **LowerToAsc**: LowerAscTile, LowerAscTileDataTransfer, LowerSCF, LowerAtomic
 - **Asc**: InsertSync, InsertBufIdSync, HoistTensorAllocation, ReuseTensorAllocation, ComputeMemoryConsumption
 
 ### Hardware Targets

@@ -57,36 +57,6 @@ def ExpandMath : Pass<"asclower-expand-math", "func::FuncOp"> {
   }];
 }
 
-def LowerArith : Pass<"asclower-arith", "func::FuncOp"> {
-  let summary = "Lower arith dialect constant, bitcast, and negf operations to ascendc equivalents";
-  let constructor = "mlir::asclower::createLowerArithPass()";
-  let dependentDialects = ["ascendc::AscendCDialect"];
-  let description = [{
-    Converts selected arithmetic operations on tensor types to Ascend C equivalents:
-    - **Splat constants**: Creates `LocalTensorAutoOp` + `DuplicateL2Op` to broadcast scalar to all elements
-    - **Dense non-splat constants**: Creates tensor + series of `LocalTensorSetValueOp` for each element
-    - **Bitcast**: Converts to `LocalTensorReinterpretCastOp` for type reinterpretation
-    - **Negf**: Converts to `MulsL2Op` with -1.0 scalar to negate floating-point tiles
-    - **SelectOp**: Creates `SelectL0Op` with VSEL_TENSOR_TENSOR mode
-
-    `asctile::LocalTensorType` is converted to `ascendc::LocalTensorType` via unrealized conversion casts.
-  }];
-}
-
-def LowerArithBinary : Pass<"asclower-arith-binary", "func::FuncOp"> {
-  let summary = "Lower binary arith dialect operations on tiles to ascendc L2 vector operations";
-  let constructor = "mlir::asclower::createLowerArithBinaryPass()";
-  let dependentDialects = ["arith::ArithDialect", "ascendc::AscendCDialect"];
-  let description = [{
-    Converts binary arithmetic operations on tensor types to Ascend C L2-level vector operations.
-    Supports floating-point and integer arithmetic (add, sub, mul, div, max, min variants).
-    For bitwise operations (andi, ori), performs reinterpret casting to i8 elements if needed since
-    the hardware processes bitwise ops on 8-bit granularity.
-
-    Each operation creates a destination tensor allocation and the corresponding L2 compute op with calCount.
-  }];
-}
-
 def LowerAscTile : Pass<"asclower-asctile", "func::FuncOp"> {
   let summary = "Lower asctile operations to ascendc operations representing framework and high-level API";
   let constructor = "mlir::asclower::createLowerAscTilePass()";
@@ -153,20 +123,6 @@ def LowerAtomic : Pass<"asclower-atomic", "func::FuncOp"> {
 
     Supported atomic kinds: Add (accumulator), Max (maximum), Min (minimum).
     The atomic mode affects how subsequent stores modify existing memory values.
-  }];
-}
-
-def LowerMath : Pass<"asclower-math", "func::FuncOp"> {
-  let summary = "Lower math dialect unary operations on tiles to ascendc library and L2 operations";
-  let constructor = "mlir::asclower::createLowerMathPass()";
-  let dependentDialects = ["ascendc::AscendCDialect"];
-  let description = [{
-    Converts math dialect unary operations on tensor types to Ascend C equivalents.
-    Library operations (log, erf, trigonometric functions, ceil, floor, round) use Ascend C's
-    high-precision library calls with optional shared temporary buffer.
-    Direct L2 operations (abs, exp, sqrt, rsqrt) map to hardware-accelerated vector instructions.
-
-    Each operation creates a destination tensor allocation and the corresponding compute op with calCount.
   }];
 }
 

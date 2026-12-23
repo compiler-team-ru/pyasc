@@ -77,8 +77,9 @@ TensorInfo prepareTensorInfo(ConvertRewriter& rewriter, Location loc, Value base
     Value tensor = rewriter.getRemappedValue(base);
     auto type = cast<ascendc::BaseTensorType>(tensor.getType());
 
-    auto globalBufferOp =
-        asctile::searchDefiningOp<ascbuf::GlobalBufferOp, UnrealizedConversionCastOp, arith::BitcastOp>(base);
+    auto globalBufferOp = asctile::searchDefiningOp<
+        ascbuf::GlobalBufferOp, UnrealizedConversionCastOp, ascendc::GlobalTensorReinterpretCastOp, arith::BitcastOp>(
+        base);
     assert(globalBufferOp && "can't find root ascbuf.global_buffer op");
     SmallVector<Value> shape =
         getBufferShape(rewriter, cast<ShapedType>(globalBufferOp->getResult().getType()), globalBufferOp->getSizes());

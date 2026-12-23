@@ -14,7 +14,7 @@
 include "mlir/Pass/PassBase.td"
 
 def LowerAscBuf : Pass<"ascbuf-lower", "func::FuncOp"> {
-  let summary = "Lower AscBuf allocations, fills, and elementwise operations to AscendC";
+  let summary = "Lower AscBuf allocations, fills, elementwise operations, and arithmetic bitcasts to AscendC";
   let constructor = "mlir::ascbuf::createLowerAscBufPass()";
   let dependentDialects = ["arith::ArithDialect", "ascendc::AscendCDialect"];
   let description = [{
@@ -22,7 +22,8 @@ def LowerAscBuf : Pass<"ascbuf-lower", "func::FuncOp"> {
     `ascbuf.elementwise` (with special handling for select and compare).
 
     The type converter maps local memrefs to AscendC local tensors. Conversion casts are materialized at type boundaries
-    and left in the IR. Other AscBuf operations remain unchanged.
+    and left in the IR. Local and global `arith.bitcast` operations are converted to the corresponding AscendC
+    reinterpret casts. Other AscBuf operations remain unchanged.
   }];
 }
 

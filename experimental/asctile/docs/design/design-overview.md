@@ -369,21 +369,23 @@ VF fusion is available only on C310.
 | `vf_fusion=1` | `PromoteCastOps`, `FindVFGroup`, `CanonicalizeVFGroup`, `LowerToReg`, `DispatchVFFusion`, `MaterializeLoadStore`, `InlineVFGroup` from `experimental/asctile/lib/Dialect/AscVF/Transforms/` | Legacy register-level VF-block path |
 | `vf_fusion=2` | `OutlineVFGroup`, `ShrinkVFSignature`, `Vectorize`, `ReorderGroupedOps`, `FuseVFLoops`, `PromoteMemToReg`, `DropDeadWrite`, `MergeIntoTransfer`, `InsertVFSync`, `LowerToReg`, and related passes from `experimental/asctile/lib/Dialect/AscVF2/Transforms/` | Modern path; runs before LowerToAsc and includes affine loop normalization/fusion |
 
-### 6.3 LowerToAsc passes (`experimental/asctile/lib/Conversion/LowerToAsc/`)
+### 6.3 AscBuf and LowerToAsc passes
 
-These lower `asctile.*` operations into `ascendc.*` plus standard MLIR operations.
+Before the remaining LowerToAsc passes, `TileToBuf` and `Bufferize` convert eligible elementwise and math operations
+into `ascbuf.*` operations. `LowerAscBuf` and `LowerAscBufCopy` then lower them to AscendC from
+`experimental/asctile/lib/Dialect/AscBuf/` and `experimental/asctile/lib/Conversion/AscBufToAscendC/`.
+
+The LowerToAsc passes in `experimental/asctile/lib/Conversion/LowerToAsc/` lower the remaining `asctile.*` operations
+into `ascendc.*` plus standard MLIR operations.
 
 | Pass | Purpose |
 |------|---------|
 | `ExpandMath` | Replace `math.*` operations with `ascendc` vector intrinsic sequences |
 | `RedressI1Tensor` | Widen boolean (i1) tensors to `i8`/`ui8` as required by Ascend C |
-| `LowerArith` | Lower `arith.*` scalar ops to `ascendc` equivalents |
-| `LowerArithBinary` | Lower tile-scalar and scalar-tile arithmetic |
 | `LowerAtomic` | Lower `AtomicRMWOp` → `ascendc.atomic_*` |
 | `LowerAscTileDataTransfer` | Lower load/store/copy/fixpipe variants to `ascendc` data-copy operations |
 | `LowerAscTile` | Main tile-op lowering: casts, reductions, normalizations, and related operations |
 | `LowerAscTileToBasic` | Lower high-level tile operations to basic ascendc forms |
-| `LowerMath` | Lower remaining `math.*` ops |
 | `LowerSCF` | Lower `scf.for` loops to `ascendc`-compatible form |
 | `LowerTensor` | Lower remaining tensor operations |
 | `DisplaceConcat` | Replace `tensor.concat` with adjacent allocations / copies |

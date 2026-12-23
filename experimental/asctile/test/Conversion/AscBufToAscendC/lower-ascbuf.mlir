@@ -98,3 +98,43 @@ func.func @compare_i32(%arg0: memref<8xi32, 26>, %arg1: memref<8xi32, 26>, %arg2
   ascbuf.elementwise cmpeq ins(%arg0, %arg1 : memref<8xi32, 26>, memref<8xi32, 26>) outs(%arg2 : memref<1xi8, 26>)
   return
 }
+
+// CHECK-LABEL: func.func @compare_and_select(%arg0: memref<8x64xf32, 26>, %arg1: memref<8x64xf32, 26>, %arg2: memref<8x64xf32, 26>, %arg3: memref<8x64xi1, 26>, %arg4: memref<8x64xf32, 26>) {
+// CHECK:       %0 = builtin.unrealized_conversion_cast %arg4 : memref<8x64xf32, 26> to !ascendc.local_tensor<8x64xf32>
+// CHECK-NEXT:  %1 = builtin.unrealized_conversion_cast %arg2 : memref<8x64xf32, 26> to !ascendc.local_tensor<8x64xf32>
+// CHECK-NEXT:  %2 = builtin.unrealized_conversion_cast %arg3 : memref<8x64xi1, 26> to !ascendc.local_tensor<64xi8>
+// CHECK-NEXT:  %3 = builtin.unrealized_conversion_cast %arg1 : memref<8x64xf32, 26> to !ascendc.local_tensor<8x64xf32>
+// CHECK-NEXT:  %4 = builtin.unrealized_conversion_cast %arg0 : memref<8x64xf32, 26> to !ascendc.local_tensor<8x64xf32>
+// CHECK-NEXT:  %5 = ascendc.reinterpret_cast %2 : !ascendc.local_tensor<64xi8> to !ascendc.local_tensor<64xui8>
+// CHECK-NEXT:  %6 = ascendc.construct !ascendc.binary_repeat_params()
+// CHECK-NEXT:  ascendc.compare_l0 %5, %4, %3, %c0_i64, %c0_i64, %6 {cmpMode = 2 : i64} : !ascendc.local_tensor<64xui8>, !ascendc.local_tensor<8x64xf32>, !ascendc.local_tensor<8x64xf32>, i64, i64, !ascendc.binary_repeat_params
+// CHECK-NEXT:  ascendc.select_l2 %0, %5, %4, %1, %c0_i64 {selMode = 2 : i32} : !ascendc.local_tensor<8x64xf32>, !ascendc.local_tensor<64xui8>, !ascendc.local_tensor<8x64xf32>, !ascendc.local_tensor<8x64xf32>, i64
+// CHECK-NEXT:  return
+// CHECK-NEXT:}
+func.func @compare_and_select(%arg0: memref<8x64xf32, 26>, %arg1: memref<8x64xf32, 26>, %arg2: memref<8x64xf32, 26>, %arg3: memref<8x64xi1, 26>, %arg4: memref<8x64xf32, 26>) {
+  ascbuf.elementwise cmpeq ins(%arg0, %arg1 : memref<8x64xf32, 26>, memref<8x64xf32, 26>) outs(%arg3 : memref<8x64xi1, 26>)
+  ascbuf.elementwise select ins(%arg3, %arg0, %arg2 : memref<8x64xi1, 26>, memref<8x64xf32, 26>, memref<8x64xf32, 26>) outs(%arg4 : memref<8x64xf32, 26>)
+  return
+}
+
+// CHECK-LABEL: func.func @bitcast_global_memref(%arg0: memref<4xf8E5M2, 22>) -> memref<4xi8, 22> {
+// CHECK:       %0 = builtin.unrealized_conversion_cast %arg0 : memref<4xf8E5M2, 22> to !ascendc.global_tensor<4xf8E5M2>
+// CHECK-NEXT:  %1 = ascendc.global_tensor.reinterpret_cast %0 : !ascendc.global_tensor<4xf8E5M2> to !ascendc.global_tensor<4xi8>
+// CHECK-NEXT:  %2 = builtin.unrealized_conversion_cast %1 : !ascendc.global_tensor<4xi8> to memref<4xi8, 22>
+// CHECK-NEXT:  return %2 : memref<4xi8, 22>
+// CHECK-NEXT:}
+func.func @bitcast_global_memref(%arg0: memref<4xf8E5M2, 22>) -> memref<4xi8, 22> {
+  %0 = arith.bitcast %arg0 : memref<4xf8E5M2, 22> to memref<4xi8, 22>
+  return %0 : memref<4xi8, 22>
+}
+
+// CHECK-LABEL: func.func @bitcast_local_memref(%arg0: memref<4xf8E5M2, 26>) -> memref<4xi8, 26> {
+// CHECK:       %0 = builtin.unrealized_conversion_cast %arg0 : memref<4xf8E5M2, 26> to !ascendc.local_tensor<4xf8E5M2>
+// CHECK-NEXT:  %1 = ascendc.reinterpret_cast %0 : !ascendc.local_tensor<4xf8E5M2> to !ascendc.local_tensor<4xi8>
+// CHECK-NEXT:  %2 = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<4xi8> to memref<4xi8, 26>
+// CHECK-NEXT:  return %2 : memref<4xi8, 26>
+// CHECK-NEXT:}
+func.func @bitcast_local_memref(%arg0: memref<4xf8E5M2, 26>) -> memref<4xi8, 26> {
+  %0 = arith.bitcast %arg0 : memref<4xf8E5M2, 26> to memref<4xi8, 26>
+  return %0 : memref<4xi8, 26>
+}

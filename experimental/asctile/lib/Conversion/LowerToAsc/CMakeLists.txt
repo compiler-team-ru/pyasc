@@ -10,13 +10,10 @@ add_mlir_conversion_library(AscTileLowerToAsc
   DisplaceConcat.cpp
   ExpandMask.cpp
   ExpandMath.cpp
-  LowerArith.cpp
-  LowerArithBinary.cpp
   LowerAscTile.cpp
   LowerAscTileDataTransfer.cpp
   LowerAscTileToBasic.cpp
   LowerAtomic.cpp
-  LowerMath.cpp
   LowerSCF.cpp
   LowerTensor.cpp
   RealizeConversionCast.cpp

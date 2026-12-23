@@ -108,7 +108,45 @@ struct ConvertElementwise : OpTraitConversionPattern<OpTrait::Elementwise> {
             .Case<arith::AndIOp>([](auto) { return Kind::And; })
             .Case<arith::OrIOp>([](auto) { return Kind::Or; })
             .Case<arith::NegFOp>([](auto) { return Kind::Neg; })
+            .Case<asctile::BitwiseNotOp>([](auto) { return Kind::Not; })
+            .Case<asctile::ReluOp>([](auto) { return Kind::Relu; })
             .Case<arith::SelectOp>([](auto) { return Kind::Select; })
+            .Case<arith::CmpFOp>([](arith::CmpFOp op) -> std::optional<Kind> {
+                switch (op.getPredicate()) {
+                    case arith::CmpFPredicate::OEQ:
+                        return Kind::CmpEQ;
+                    case arith::CmpFPredicate::ONE:
+                        return Kind::CmpNE;
+                    case arith::CmpFPredicate::OLT:
+                        return Kind::CmpLT;
+                    case arith::CmpFPredicate::OLE:
+                        return Kind::CmpLE;
+                    case arith::CmpFPredicate::OGT:
+                        return Kind::CmpGT;
+                    case arith::CmpFPredicate::OGE:
+                        return Kind::CmpGE;
+                    default:
+                        return std::nullopt;
+                }
+            })
+            .Case<arith::CmpIOp>([](arith::CmpIOp op) -> std::optional<Kind> {
+                switch (op.getPredicate()) {
+                    case arith::CmpIPredicate::eq:
+                        return Kind::CmpEQ;
+                    case arith::CmpIPredicate::ne:
+                        return Kind::CmpNE;
+                    case arith::CmpIPredicate::slt:
+                        return Kind::CmpLT;
+                    case arith::CmpIPredicate::sle:
+                        return Kind::CmpLE;
+                    case arith::CmpIPredicate::sgt:
+                        return Kind::CmpGT;
+                    case arith::CmpIPredicate::sge:
+                        return Kind::CmpGE;
+                    default:
+                        return std::nullopt;
+                }
+            })
             .Case<math::AbsFOp, math::AbsIOp>([](auto) { return Kind::Abs; })
             .Case<math::LogOp>([](auto) { return Kind::Log; })
             .Case<math::ExpOp>([](auto) { return Kind::Exp; })

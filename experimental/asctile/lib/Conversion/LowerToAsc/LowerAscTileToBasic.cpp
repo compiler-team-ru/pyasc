@@ -395,22 +395,6 @@ struct ConvertTransposeUB : ConvertOp<asctile::TransposeOp> {
     }
 };
 
-struct ConvertBitwiseNot : ConvertOp<asctile::BitwiseNotOp> {
-    using ConvertOp::ConvertOp;
-    using ConvertOp::createTensorOp;
-
-    LogicalResult matchAndRewrite(asctile::BitwiseNotOp op, ConvertRewriter& rewriter) const override
-    {
-        ascir::ConstantOpBuilder consts(rewriter);
-        Location loc = op.getLoc();
-        Value dst = createTensorOp(rewriter, loc, op.getType());
-        Value src = rewriter.getRemappedValue(op.getOperand());
-        rewriter.create<ascendc::NotL2Op>(loc, dst, src, consts.i64(calCount(dst)));
-        rewriter.replaceOp(op, dst);
-        return success();
-    }
-};
-
 struct ConvertCmpS : ConvertOp<asctile::CmpSOp> {
     using ConvertOp::ConvertOp;
     using ConvertOp::createTensorOp;
@@ -473,9 +457,9 @@ struct LowerAscTileToBasicPass : public asclower::impl::LowerAscTileToBasicBase<
         ConversionTarget target(*context);
         target.addIllegalOp<
             //
-            asctile::LeakyReluOp, asctile::ReluOp, asctile::CastOp, asctile::MatmulOp, asctile::AddSOp, asctile::SubSOp,
-            asctile::MulSOp, asctile::DivSOp, asctile::MinSOp, asctile::MaxSOp, asctile::ShLSOp, asctile::ShRSOp,
-            asctile::CmpSOp, asctile::ReduceAs1dOp, asctile::MatmulAccOp, asctile::TransposeOp, asctile::BitcastOp,
+            asctile::LeakyReluOp, asctile::CastOp, asctile::MatmulOp, asctile::AddSOp, asctile::SubSOp, asctile::MulSOp,
+            asctile::DivSOp, asctile::MinSOp, asctile::MaxSOp, asctile::ShLSOp, asctile::ShRSOp, asctile::CmpSOp,
+            asctile::ReduceAs1dOp, asctile::MatmulAccOp, asctile::TransposeOp, asctile::BitcastOp,
             asctile::FusedAbsSubOp, asctile::FusedExpSubOp
             //
             >();
@@ -484,9 +468,9 @@ struct LowerAscTileToBasicPass : public asclower::impl::LowerAscTileToBasicBase<
         RewritePatternSet patterns(context);
         patterns.insert<
             //
-            ConvertRelu, ConvertCast<asctile::CastOp>, ConvertCast<asctile::CastPackedOp>,
-            ConvertMatmul<asctile::MatmulOp>, ConvertBitwiseNot, ConvertMatmul<asctile::MatmulAccOp>, ConvertReduceAs1d,
-            ConvertTransposeUB, ConvertCmpS, ConvertToL2<asctile::AddSOp, ascendc::AddsL2Op>, ConvertBitcast,
+            ConvertCast<asctile::CastOp>, ConvertCast<asctile::CastPackedOp>, ConvertMatmul<asctile::MatmulOp>,
+            ConvertMatmul<asctile::MatmulAccOp>, ConvertReduceAs1d, ConvertTransposeUB, ConvertCmpS,
+            ConvertToL2<asctile::AddSOp, ascendc::AddsL2Op>, ConvertBitcast,
             ConvertVecScalarToL2<asctile::SubSOp, ascendc::SubsL2Op, ascendc::SubL2Op>,
             ConvertToL2<asctile::MulSOp, ascendc::MulsL2Op>, ConvertToL2<asctile::LeakyReluOp, ascendc::LeakyReluL2Op>,
             ConvertVecScalarToL2<asctile::DivSOp, ascendc::DivsL2Op, ascendc::DivL2Op>,

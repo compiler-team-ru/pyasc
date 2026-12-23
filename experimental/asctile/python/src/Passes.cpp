@@ -294,13 +294,10 @@ void defineLowerToAscPasses(py::module& mod)
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_displace_concat", createDisplaceConcatPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_expand_mask", createExpandMaskPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_expand_math", createExpandMathPass);
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_arith", createLowerArithPass);
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_arith_binary", createLowerArithBinaryPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_atomic", createLowerAtomicPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_asctile", createLowerAscTilePass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_asctile_data_transfer", createLowerAscTileDataTransferPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_asctile_to_basic", createLowerAscTileToBasicPass);
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_math", createLowerMathPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_scf", createLowerSCFPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_tensor", createLowerTensorPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_realize_conversion_cast", createRealizeConversionCastPass);

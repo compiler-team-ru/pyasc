@@ -104,3 +104,73 @@ func.func @load_gm2ub_real_shape(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i3
   %1 = asctile.load %0 [%arg3, %arg4], %cst, (%arg5, %arg6) : tensor<?x?xf32, #asctile.global>, tensor<16x16xf32, #asctile.local<UB>>
   return %1: tensor<16x16xf32, #asctile.local<UB>>
 }
+
+// CHECK-LABEL: func.func @cmpf_predicates(%arg0: tensor<16xf32, #asctile.local<UB>>, %arg1: tensor<16xf32, #asctile.local<UB>>) {
+// CHECK-NEXT:  %0 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %1 = ascbuf.elementwise cmpeq ins(%arg0, %arg1 : tensor<16xf32, #asctile.local<UB>>, tensor<16xf32, #asctile.local<UB>>) outs(%0 : tensor<16xi1, #asctile.local<UB>>) : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %2 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %3 = ascbuf.elementwise cmpne ins(%arg0, %arg1 : tensor<16xf32, #asctile.local<UB>>, tensor<16xf32, #asctile.local<UB>>) outs(%2 : tensor<16xi1, #asctile.local<UB>>) : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %4 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %5 = ascbuf.elementwise cmplt ins(%arg0, %arg1 : tensor<16xf32, #asctile.local<UB>>, tensor<16xf32, #asctile.local<UB>>) outs(%4 : tensor<16xi1, #asctile.local<UB>>) : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %6 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %7 = ascbuf.elementwise cmple ins(%arg0, %arg1 : tensor<16xf32, #asctile.local<UB>>, tensor<16xf32, #asctile.local<UB>>) outs(%6 : tensor<16xi1, #asctile.local<UB>>) : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %8 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %9 = ascbuf.elementwise cmpgt ins(%arg0, %arg1 : tensor<16xf32, #asctile.local<UB>>, tensor<16xf32, #asctile.local<UB>>) outs(%8 : tensor<16xi1, #asctile.local<UB>>) : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %10 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %11 = ascbuf.elementwise cmpge ins(%arg0, %arg1 : tensor<16xf32, #asctile.local<UB>>, tensor<16xf32, #asctile.local<UB>>) outs(%10 : tensor<16xi1, #asctile.local<UB>>) : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  return
+// CHECK-NEXT:}
+func.func @cmpf_predicates(%arg0: tensor<16xf32, #asctile.local<UB>>, %arg1: tensor<16xf32, #asctile.local<UB>>) {
+  %0 = arith.cmpf oeq, %arg0, %arg1 : tensor<16xf32, #asctile.local<UB>>
+  %1 = arith.cmpf one, %arg0, %arg1 : tensor<16xf32, #asctile.local<UB>>
+  %2 = arith.cmpf olt, %arg0, %arg1 : tensor<16xf32, #asctile.local<UB>>
+  %3 = arith.cmpf ole, %arg0, %arg1 : tensor<16xf32, #asctile.local<UB>>
+  %4 = arith.cmpf ogt, %arg0, %arg1 : tensor<16xf32, #asctile.local<UB>>
+  %5 = arith.cmpf oge, %arg0, %arg1 : tensor<16xf32, #asctile.local<UB>>
+  return
+}
+
+// CHECK-LABEL: func.func @cmpi_predicates(%arg0: tensor<16xi32, #asctile.local<UB>>, %arg1: tensor<16xi32, #asctile.local<UB>>) {
+// CHECK-NEXT:  %0 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %1 = ascbuf.elementwise cmpeq ins(%arg0, %arg1 : tensor<16xi32, #asctile.local<UB>>, tensor<16xi32, #asctile.local<UB>>) outs(%0 : tensor<16xi1, #asctile.local<UB>>) : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %2 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %3 = ascbuf.elementwise cmpne ins(%arg0, %arg1 : tensor<16xi32, #asctile.local<UB>>, tensor<16xi32, #asctile.local<UB>>) outs(%2 : tensor<16xi1, #asctile.local<UB>>) : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %4 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %5 = ascbuf.elementwise cmplt ins(%arg0, %arg1 : tensor<16xi32, #asctile.local<UB>>, tensor<16xi32, #asctile.local<UB>>) outs(%4 : tensor<16xi1, #asctile.local<UB>>) : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %6 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %7 = ascbuf.elementwise cmple ins(%arg0, %arg1 : tensor<16xi32, #asctile.local<UB>>, tensor<16xi32, #asctile.local<UB>>) outs(%6 : tensor<16xi1, #asctile.local<UB>>) : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %8 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %9 = ascbuf.elementwise cmpgt ins(%arg0, %arg1 : tensor<16xi32, #asctile.local<UB>>, tensor<16xi32, #asctile.local<UB>>) outs(%8 : tensor<16xi1, #asctile.local<UB>>) : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %10 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  %11 = ascbuf.elementwise cmpge ins(%arg0, %arg1 : tensor<16xi32, #asctile.local<UB>>, tensor<16xi32, #asctile.local<UB>>) outs(%10 : tensor<16xi1, #asctile.local<UB>>) : tensor<16xi1, #asctile.local<UB>>
+// CHECK-NEXT:  return
+// CHECK-NEXT:}
+func.func @cmpi_predicates(%arg0: tensor<16xi32, #asctile.local<UB>>, %arg1: tensor<16xi32, #asctile.local<UB>>) {
+  %0 = arith.cmpi eq, %arg0, %arg1 : tensor<16xi32, #asctile.local<UB>>
+  %1 = arith.cmpi ne, %arg0, %arg1 : tensor<16xi32, #asctile.local<UB>>
+  %2 = arith.cmpi slt, %arg0, %arg1 : tensor<16xi32, #asctile.local<UB>>
+  %3 = arith.cmpi sle, %arg0, %arg1 : tensor<16xi32, #asctile.local<UB>>
+  %4 = arith.cmpi sgt, %arg0, %arg1 : tensor<16xi32, #asctile.local<UB>>
+  %5 = arith.cmpi sge, %arg0, %arg1 : tensor<16xi32, #asctile.local<UB>>
+  return
+}
+
+// CHECK-LABEL: func.func @relu(%arg0: tensor<32xf32, #asctile.local<UB>>) -> tensor<32xf32, #asctile.local<UB>> {
+// CHECK-NEXT:  %0 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<32xf32, #asctile.local<UB>>
+// CHECK-NEXT:  %1 = ascbuf.elementwise relu ins(%arg0 : tensor<32xf32, #asctile.local<UB>>) outs(%0 : tensor<32xf32, #asctile.local<UB>>) : tensor<32xf32, #asctile.local<UB>>
+// CHECK-NEXT:  return %1 : tensor<32xf32, #asctile.local<UB>>
+// CHECK-NEXT:}
+func.func @relu(%arg0: tensor<32xf32, #asctile.local<UB>>) -> tensor<32xf32, #asctile.local<UB>> {
+  %0 = asctile.relu %arg0 : tensor<32xf32, #asctile.local<UB>>
+  return %0 : tensor<32xf32, #asctile.local<UB>>
+}
+
+// CHECK-LABEL: func.func @bitwise_not(%arg0: tensor<32xi32, #asctile.local<UB>>) -> tensor<32xi32, #asctile.local<UB>> {
+// CHECK-NEXT:  %0 = bufferization.alloc_tensor() {memory_space = 26 : i64} : tensor<32xi32, #asctile.local<UB>>
+// CHECK-NEXT:  %1 = ascbuf.elementwise not ins(%arg0 : tensor<32xi32, #asctile.local<UB>>) outs(%0 : tensor<32xi32, #asctile.local<UB>>) : tensor<32xi32, #asctile.local<UB>>
+// CHECK-NEXT:  return %1 : tensor<32xi32, #asctile.local<UB>>
+// CHECK-NEXT:}
+func.func @bitwise_not(%arg0: tensor<32xi32, #asctile.local<UB>>) -> tensor<32xi32, #asctile.local<UB>> {
+  %0 = asctile.bitwise_not %arg0 : tensor<32xi32, #asctile.local<UB>>
+  return %0 : tensor<32xi32, #asctile.local<UB>>
+}
