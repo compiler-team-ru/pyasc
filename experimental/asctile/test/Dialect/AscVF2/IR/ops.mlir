@@ -8,9 +8,9 @@
 
 // RUN: asctile-opt %s | asctile-opt | FileCheck %s
 
+// CHECK: ascvf2.cast <noround> %arg0 : vector<2x4xf16> to vector<2x4xf32>
+// CHECK: return %0 : vector<2x4xf32>
 func.func @cast_rank_two_roundtrip(%arg0: vector<2x4xf16>) -> vector<2x4xf32> {
   %0 = ascvf2.cast <noround> %arg0 : vector<2x4xf16> to vector<2x4xf32>
   return %0 : vector<2x4xf32>
 }
-// CHECK: ascvf2.cast <noround> %{{.+}} : vector<2x4xf16> to vector<2x4xf32>
-// CHECK: return %{{.+}} : vector<2x4xf32>
