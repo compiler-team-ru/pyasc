@@ -31,7 +31,7 @@ LINK_COMPONENTS
 LINK_LIBS PUBLIC
   MLIRArithDialect
   MLIRAsc
-  AscVFDialect
+  AscVF2Dialect
   AscTileDialect
   MLIRMathDialect
   MLIRMathTransforms

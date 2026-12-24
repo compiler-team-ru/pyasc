@@ -61,7 +61,7 @@ def LowerAscTile : Pass<"asclower-asctile", "func::FuncOp"> {
   let summary = "Lower asctile operations to ascendc operations representing framework and high-level API";
   let constructor = "mlir::asclower::createLowerAscTilePass()";
   let dependentDialects = [
-    "arith::ArithDialect", "ascvf::AscVFDialect", "ascendc::AscendCDialect", "emitasc::EmitAscDialect",
+    "arith::ArithDialect", "ascvf2::AscVF2Dialect", "ascendc::AscendCDialect", "emitasc::EmitAscDialect",
     "emitc::EmitCDialect", "scf::SCFDialect",
   ];
   let description = [{

@@ -215,25 +215,21 @@ func.func @lower_reduce_prod(%arg0: tensor<64x32xf32, #asctile.local<UB>>) -> te
 // CHECK-NEXT:  %0 = builtin.unrealized_conversion_cast %arg1 : tensor<32xi32, #asctile.local<UB>> to !ascendc.local_tensor<32xi32>
 // CHECK-NEXT:  %1 = builtin.unrealized_conversion_cast %arg0 : tensor<32xf32, #asctile.local<UB>> to !ascendc.local_tensor<32xf32>
 // CHECK-NEXT:  %2 = ascendc.local_tensor_auto veccalc() : <32xf16>
-// CHECK-NEXT:  %3 = builtin.unrealized_conversion_cast %2 : !ascendc.local_tensor<32xf16> to tensor<32xf16, #asctile.local<UB>>
-// CHECK-NEXT:  ascvf.vf_group outs(%2 : !ascendc.local_tensor<32xf16>) {
-// CHECK-NEXT:    emitasc.vec_scope {
-// CHECK-NEXT:      emitasc.verbatim ";;; // $0" %2 : !ascendc.local_tensor<32xf16>
-// CHECK-NEXT:    }
-// CHECK-NEXT:  } {groupType = !ascendc.local_tensor<32xf16>}
-// CHECK-NEXT:  %4 = ascendc.local_tensor_auto veccalc() : <32xi16>
-// CHECK-NEXT:  %5 = builtin.unrealized_conversion_cast %4 : !ascendc.local_tensor<32xi16> to tensor<32xi16, #asctile.local<UB>>
-// CHECK-NEXT:  ascvf.vf_group outs(%4 : !ascendc.local_tensor<32xi16>) ins(%1, %0 : !ascendc.local_tensor<32xf32>, !ascendc.local_tensor<32xi32>) {
-// CHECK-NEXT:    emitasc.vec_scope {
-// CHECK-NEXT:      emitasc.verbatim ";;; // $0 $1 $2" %4, %1, %0 : !ascendc.local_tensor<32xi16>, !ascendc.local_tensor<32xf32>, !ascendc.local_tensor<32xi32>
-// CHECK-NEXT:    }
-// CHECK-NEXT:  } {groupType = !ascendc.local_tensor<32xi16>}
-// CHECK-NEXT:  return %3, %5 : tensor<32xf16, #asctile.local<UB>>, tensor<32xi16, #asctile.local<UB>>
+// CHECK-NEXT:  %3 = ascvf2.vf_group outs(%2 : !ascendc.local_tensor<32xf16>) {
+// CHECK-NEXT:  ^bb0(%[[DST0:.*]]: !ascendc.local_tensor<32xf16>):
+// CHECK-NEXT:    emitasc.verbatim ";;; // $0" %[[DST0]] : !ascendc.local_tensor<32xf16>
+// CHECK-NEXT:    ascvf2.yield %[[DST0]] : !ascendc.local_tensor<32xf16>
+// CHECK-NEXT:  } : !ascendc.local_tensor<32xf16>
+// CHECK-NEXT:  %4 = builtin.unrealized_conversion_cast %3 : !ascendc.local_tensor<32xf16> to tensor<32xf16, #asctile.local<UB>>
+// CHECK-NEXT:  %5 = ascendc.local_tensor_auto veccalc() : <32xi16>
+// CHECK-NEXT:  %6 = ascvf2.vf_group ins(%1, %0 : !ascendc.local_tensor<32xf32>, !ascendc.local_tensor<32xi32>) outs(%5 : !ascendc.local_tensor<32xi16>) {
+// CHECK-NEXT:  ^bb0(%[[IN0:.*]]: !ascendc.local_tensor<32xf32>, %[[IN1:.*]]: !ascendc.local_tensor<32xi32>, %[[DST1:.*]]: !ascendc.local_tensor<32xi16>):
+// CHECK-NEXT:    emitasc.verbatim ";;; // $0 $1 $2" %[[DST1]], %[[IN0]], %[[IN1]] : !ascendc.local_tensor<32xi16>, !ascendc.local_tensor<32xf32>, !ascendc.local_tensor<32xi32>
+// CHECK-NEXT:    ascvf2.yield %[[DST1]] : !ascendc.local_tensor<32xi16>
+// CHECK-NEXT:  } : !ascendc.local_tensor<32xi16>
+// CHECK-NEXT:  %7 = builtin.unrealized_conversion_cast %6 : !ascendc.local_tensor<32xi16> to tensor<32xi16, #asctile.local<UB>>
+// CHECK-NEXT:  return %4, %7 : tensor<32xf16, #asctile.local<UB>>, tensor<32xi16, #asctile.local<UB>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_inline_vf(
-// RESULT:      %3 = builtin.unrealized_conversion_cast %2 : !ascendc.local_tensor<32xf16> to tensor<32xf16, #asctile.local<UB>>
-// RESULT:      %5 = builtin.unrealized_conversion_cast %4 : !ascendc.local_tensor<32xi16> to tensor<32xi16, #asctile.local<UB>>
-// RESULT:      return %3, %5 : tensor<32xf16, #asctile.local<UB>>, tensor<32xi16, #asctile.local<UB>>
 func.func @lower_inline_vf(%arg0: tensor<32xf32, #asctile.local<UB>>, %arg1: tensor<32xi32, #asctile.local<UB>>) -> (tensor<32xf16, #asctile.local<UB>>, tensor<32xi16, #asctile.local<UB>>) {
   %0 = asctile.inline_vf() ";;; // $0" : () -> tensor<32xf16, #asctile.local<UB>>
   %1 = asctile.inline_vf(%arg0, %arg1) ";;; // $0 $1 $2" : (tensor<32xf32, #asctile.local<UB>>, tensor<32xi32, #asctile.local<UB>>) -> tensor<32xi16, #asctile.local<UB>>

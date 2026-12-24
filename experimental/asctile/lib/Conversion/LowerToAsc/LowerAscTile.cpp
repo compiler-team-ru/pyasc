@@ -12,7 +12,7 @@
 #include "asctile/Dialect/AscTile/IR/AscTile.h"
 #include "asctile/Dialect/AscTile/Utils/Attributes.h"
 #include "asctile/Dialect/AscTile/Utils/Utils.h"
-#include "asctile/Dialect/AscVF/IR/AscVF.h"
+#include "asctile/Dialect/AscVF2/IR/AscVF2.h"
 
 #include "ascir/Dialect/Asc/IR/Asc.h"
 #include "ascir/Dialect/Asc/Utils/Constants.h"
@@ -629,22 +629,21 @@ struct ConvertInlineVF : ConvertOp<asctile::InlineVFOp> {
         SmallVector<Value> inputs;
         if (rewriter.getRemappedValues(op.getInputs(), inputs).failed())
             return op.emitOpError("has unsupported inputs");
-        ascir::ConstantOpBuilder consts(rewriter);
-        auto vfGroup = rewriter.create<ascvf::VFGroupOp>(loc, ValueRange{dst}, inputs, ValueRange{}, dst.getType());
+        auto vfGroup =
+            rewriter.create<ascvf2::VFGroupOp>(loc, TypeRange{dst.getType()}, inputs, ValueRange{dst}, ValueRange{});
         {
             OpBuilder::InsertionGuard guard(rewriter);
-            rewriter.setInsertionPointToStart(&vfGroup.getRegion().emplaceBlock());
-            auto vecScope = rewriter.create<emitasc::VecScopeOp>(loc);
-            {
-                OpBuilder::InsertionGuard guard(rewriter);
-                rewriter.setInsertionPointToStart(&vecScope.getRegion().emplaceBlock());
-                inputs.insert(inputs.begin(), dst);
-                rewriter.create<emitasc::VerbatimOp>(loc, op.getCodeAttr(), inputs);
-                rewriter.create<emitasc::YieldOp>(loc);
-            }
-            rewriter.create<ascvf::YieldOp>(loc);
+            Block& body = vfGroup.getRegion().emplaceBlock();
+            SmallVector<Value> args;
+            for (Value input : inputs)
+                args.push_back(body.addArgument(input.getType(), loc));
+            Value dstArgument = body.addArgument(dst.getType(), loc);
+            args.insert(args.begin(), dstArgument);
+            rewriter.setInsertionPointToStart(&body);
+            rewriter.create<emitasc::VerbatimOp>(loc, op.getCodeAttr(), args);
+            rewriter.create<ascvf2::YieldOp>(loc, ValueRange{dstArgument});
         }
-        rewriter.replaceOp(op, dst);
+        rewriter.replaceOp(op, vfGroup);
         return success();
     }
 };
@@ -824,7 +823,7 @@ struct LowerAscTilePass : public asclower::impl::LowerAscTileBase<LowerAscTilePa
             //
             >();
         target.addLegalDialect<
-            ascendc::AscendCDialect, ascvf::AscVFDialect, arith::ArithDialect, emitasc::EmitAscDialect,
+            ascendc::AscendCDialect, ascvf2::AscVF2Dialect, arith::ArithDialect, emitasc::EmitAscDialect,
             emitc::EmitCDialect, scf::SCFDialect>();
         target.addLegalOp<UnrealizedConversionCastOp>();
         RewritePatternSet patterns(context);
