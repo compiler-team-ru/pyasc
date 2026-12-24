@@ -17,7 +17,6 @@
 #include "mlir/Dialect/Tensor/IR/Tensor.h"
 #include "mlir/Transforms/DialectConversion.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/Config/llvm-config.h"
 
 namespace mlir {
 namespace asctile {
@@ -164,9 +163,6 @@ struct UnscalarizeReductionPass : public asctile::impl::UnscalarizeReductionBase
         converter.addConversion([](FloatType type) { return asctile::LocalTensorType::get(1, type); });
         converter.addSourceMaterialization(materialize);
         converter.addTargetMaterialization(materialize);
-#if LLVM_VERSION_MAJOR < 22
-        converter.addArgumentMaterialization(materialize);
-#endif
         MLIRContext* context = &getContext();
         ConversionTarget target(*context);
         target.markUnknownOpDynamicallyLegal([](Operation* op) { return !op->hasAttr(unscalarizeAttr); });

@@ -61,9 +61,7 @@ struct AllocateTensorPass : public ascendc::impl::AllocateTensorBase<AllocateTen
             return;
         }
         std::unordered_map<ascendc::TPosition, uint32_t> offsets;
-        // The callback erases each allocation. Walk these leaf ops in post-order
-        // so the walker never visits the regions of an erased operation.
-        funcOp.walk<WalkOrder::PostOrder>([this, &offsets](LocalTensorAutoOp op) {
+        funcOp.walk<WalkOrder::PreOrder>([this, &offsets](LocalTensorAutoOp op) {
             auto type = op.getType();
             if (!type.hasStaticShape()) {
                 op.emitOpError() << "must have static shape";

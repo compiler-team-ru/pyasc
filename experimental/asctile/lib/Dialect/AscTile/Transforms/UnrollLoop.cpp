@@ -90,13 +90,9 @@ struct UnrollLoopPass : public asctile::impl::UnrollLoopBase<UnrollLoopPass> {
             Builder builder(loop);
             for (auto& op : loop.getBody()->without_terminator())
                 annotator(unrollFactor, &op, builder);
-#if LLVM_VERSION_MAJOR >= 22
             if (failed(mlir::loopUnrollByFactor(loop, unrollFactor, annotator))) {
                 signalPassFailure();
             }
-#else
-            unrollLegacyLoop(loop, unrollFactor, annotator);
-#endif
         });
         op.walk([&](scf::ExecuteRegionOp exec) { annotator.applyLoopId(exec); });
     }

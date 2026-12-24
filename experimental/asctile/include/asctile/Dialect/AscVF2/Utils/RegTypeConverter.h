@@ -74,9 +74,6 @@ struct RegTypeConverter : TypeConverter {
         });
         addSourceMaterialization(addUnrealizedCast);
         addTargetMaterialization(addUnrealizedCast);
-#if LLVM_VERSION_MAJOR < 22
-        addArgumentMaterialization(addUnrealizedCast);
-#endif
     }
 
 private:

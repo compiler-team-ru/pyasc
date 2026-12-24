@@ -56,11 +56,11 @@ struct MergeBroadcastIntoTransfer : public OpRewritePattern<vector::BroadcastOp>
             return failure();
 
         AffineMap broadcastMap = AffineMap::get(
-            cast<ShapedType>(ascvf2::getTransferBase(read).getType()).getRank(), 0,
-            getAffineConstantExpr(0, op.getContext()), op.getContext());
+            cast<ShapedType>(read.getBase().getType()).getRank(), 0, getAffineConstantExpr(0, op.getContext()),
+            op.getContext());
         rewriter.replaceOpWithNewOp<vector::TransferReadOp>(
-            op, resultType, ascvf2::getTransferBase(read), read.getIndices(), AffineMapAttr::get(broadcastMap),
-            read.getPadding(), Value(), rewriter.getBoolArrayAttr({true}));
+            op, resultType, read.getBase(), read.getIndices(), AffineMapAttr::get(broadcastMap), read.getPadding(),
+            Value(), rewriter.getBoolArrayAttr({true}));
         if (read->use_empty())
             rewriter.eraseOp(read);
         return success();

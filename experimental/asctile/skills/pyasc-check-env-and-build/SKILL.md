@@ -11,7 +11,7 @@ description: Use when the user asks to build or install PyAsc or set up its buil
 - Each shell call may be a fresh process: run the flow in one persistent shell, or re-export the Phase 2 variables with every build command. Exports do not survive across separate tool calls by themselves.
 - A pre-built LLVM+MLIR toolchain is the hard prerequisite; `LLVM_INSTALL_PREFIX` is not pip/apt-installable. Compilers, CMake, Ninja and Python dependencies are.
 - **The build configuration is the user's call.** Only an explicit statement in this conversation ("build Debug") is an answer. An existing venv, a source checkout, a prior `build/` cache, delegation ("up to you"), and silence are context, not answers. Never infer — ask (Phase 2) and wait; no reply is not consent, never fall back to a default.
-- Never install packages, run `sudo`, download files, or create/overwrite a venv without asking the user first. Never install into the system Python: run the venv's interpreter explicitly — `"$VENV/bin/python" -m pip …` — or an activated venv; bare `pip`/`python4` resolve to the system interpreter.
+- Never install packages, run `sudo`, download files, or create/overwrite a venv without asking the user first. Never install into the system Python: run the venv's interpreter explicitly — `"$VENV/bin/python" -m pip …` — or an activated venv; bare `pip`/`python3` resolve to the system interpreter.
 - Do not modify source files (`setup.py`, `CMakeLists.txt`, requirements, ...) to "fix" a build — report the problem and ask the user.
 - Do not hardcode tool versions from memory: sources of truth are `pyproject.toml`, `requirements-build.txt`, the classifiers in `setup.py`, and `experimental/asctile/docs/installation/build-from-source.rst`. Check against them; they change.
 - If a check fails or reports something unexpected, open `references/troubleshooting.md` (same directory as this skill) before improvising.
@@ -20,34 +20,28 @@ description: Use when the user asks to build or install PyAsc or set up its buil
 
 1. If `LLVM_INSTALL_PREFIX` is set, verify it directly; if it fails the checklist, continue the search. Otherwise search, in order: the build root itself (`$BUILD_ROOT/llvm*` — the quick start unpacks the tarball there), the parent of the build root (the most common location), `/usr/local/llvm-*`, `/usr/local/llvm`, `/opt/LLVM-*`, `/opt/llvm-*` (the Docker image uses `/opt`), `~/llvm-*`, `~/llvm`, `~/.local/llvm-*`. Distro packages (`/usr/lib/llvm-*`) are not documented or tested — verify a candidate with the checklist, but prefer the tarball.
 2. A candidate is complete if (set `P` to its path):
-
    ```bash
    test -f "$P/lib/cmake/mlir/MLIRConfig.cmake" && test -f "$P/lib/cmake/llvm/LLVMConfig.cmake" \
      && test -d "$P/include/mlir" && test -d "$P/include/llvm" \
      && test -x "$P/bin/mlir-tblgen" && test -x "$P/bin/FileCheck" \
      && "$P/bin/llvm-config" --version
    ```
-
    The version must match the one documented in `build-from-source.rst` (it appears in the tarball file name). The build does not constrain the LLVM version at configure time — a wrong version passes configure and fails later. On a mismatch, stop and ask.
 3. Found → export for this session:
-
    ```bash
    export LLVM_INSTALL_PREFIX="$P"
    export PATH="$P/bin:$PATH"   # FileCheck lives here; lit/pytest from the repo root and the pyasc-generate-pass-test skill need it on PATH (may shadow a system clang)
    ```
-
 4. Not found → report, then offer to download the pre-built LLVM+MLIR tarball (version and x86_64/aarch64 links in `build-from-source.rst`). Ask before downloading.
 
 ## Phase 2: Build Configuration
 
 Ask exactly this (skip only if the user already stated the configuration explicitly in this conversation; if ambiguous, clarify). State the question **before** any recommendation — "I'll do X unless you object" is choosing, not asking. Ask once, then proceed without re-asking (ask-before-install still applies to every install):
 
-Which build configuration do you need?
-
-- **Developer build** (Debug): includes devtools (ascir-opt, ascir-lsp, ascir-translate), ccache, clang/lld.
-- **Standard build** (Release): minimal build for running kernels. Debug tools will not be available.
-
-Need a different combination (e.g. Release with devtools, RelWithDebInfo)? State it explicitly.
+> Which build configuration do you need?
+> - **Developer build** (Debug): includes devtools (ascir-opt, ascir-lsp, ascir-translate), ccache, clang/lld.
+> - **Standard build** (Release): minimal build for running kernels. Debug tools will not be available.
+> Need a different combination (e.g. Release with devtools, RelWithDebInfo)? State it explicitly.
 
 `setup.py` applies a default only when a variable is **unset** — exports left over from a previous build in the same session silently change the configuration. Each block below therefore sets its variables explicitly; the Standard block also unsets the options it turns off.
 
@@ -77,11 +71,9 @@ export PYASC_SETUP_JOBS=$(nproc)
 ### 3.1 Virtual environment (find it first — the checks below use it)
 
 Check in order: `$VIRTUAL_ENV` (activated venv — use it); then the build root (`.venv` is the most common name there, hidden — glob `*venv*` misses it):
-
 ```bash
 find "$BUILD_ROOT" -maxdepth 1 -type d \( -name '*venv*' -o -name '*pythonenv*' \) 2>/dev/null
 ```
-
 then `$HOME/.pyasc_venv` (recommended by `build-from-source.rst`).
 
 One found → use it (`VENV=<path>`), no question. Several → ask which. None → check `python3 --version` against the `setup.py` classifiers first (Phase 3.2), then ask whether to create one (verify the target does not exist, then `python3 -m venv .venv --prompt pyasc`, `VENV=$BUILD_ROOT/.venv`). User declines → stop and ask for a path to an existing venv; never proceed with `$VENV` undefined; never fall back to system installs. Never create or overwrite a venv that already exists.
@@ -104,12 +96,10 @@ Interpreter unsupported by the classifiers or `setup.py`, or a pin with no wheel
 ### 3.4 CMake and Ninja
 
 Check the **virtual environment first** — both are pip packages of this project (`build-system.requires` in `pyproject.toml`):
-
 ```bash
 "$VENV/bin/cmake" --version
 "$VENV/bin/ninja" --version
 ```
-
 Versions must satisfy the pins in `pyproject.toml` / `requirements-build.txt` (a CMake outside the pinned range can break the build). Then the system PATH, against the same pins. For isolated installs, pip supplies these tools itself — no venv install is needed. For `--no-build-isolation`, missing in both → install into the venv (ask first): `"$VENV/bin/python" -m pip install -r requirements-build.txt`. No venv → stop (Phase 3.1). CMake/Ninja missing from the system PATH is normal on this project — not an error.
 
 ### 3.5 Python build dependencies
@@ -119,11 +109,9 @@ Versions must satisfy the pins in `pyproject.toml` / `requirements-build.txt` (a
 ### 3.6 CANN toolkit (conditional)
 
 Only if the user needs to run kernels on a simulator or NPU — skip for build-only workflows. Check `/usr/local/Ascend/cann/set_env.sh` (or `~/Ascend/cann/set_env.sh`), activate it, and for the simulator also:
-
 ```bash
 export LD_LIBRARY_PATH="$ASCEND_HOME_PATH/tools/simulator/$SOC_VERSION/lib:$LD_LIBRARY_PATH"
 ```
-
 `SOC_VERSION` is the target SoC (Model backend default `Ascend910B1`, see `python/asc/runtime/config.py`; the asctile docs use `Ascend950PR_9599`). Not installed → report; installation is in `experimental/asctile/docs/installation/setup-runtime-env.rst`.
 
 ## Phase 4: Build
@@ -139,7 +127,7 @@ Pick by purpose:
 |---|---|---|
 | Standard install | `"$VENV/bin/python" -m pip install .` | Simplest; Release defaults |
 | Developer install | `"$VENV/bin/python" -m pip install -r requirements-build.txt` then `"$VENV/bin/python" -m pip install --no-build-isolation . -v` | No build isolation; puts ascir-opt, ascir-lsp, ascir-translate on PATH (plus asctile-opt/asctile-lsp with `PYASC_SETUP_EXPERIMENTAL=1`) |
-| Editable install | `"$VENV/bin/python" -m pip install -e .` | Modify Python files without reinstalling; devtools on PATH are **not guaranteed** |
+| Editable install | `"$VENV/bin/python" -m pip install -e .` | Modify Python files without reinstalling; devtools on PATH are **not guaranteed** — check `$VENV/bin` |
 | Wheel | `"$VENV/bin/python" -m pip wheel --wheel-dir=wheels --no-deps .` | For installing elsewhere; build only — install the wheel before verifying the installation |
 
 **Reusing an existing `build/` cache**: unsetting a `PYASC_SETUP_*` variable does **not** reset options already stored in the cache — e.g. `CANN_ASC_USE_EXPERIMENTAL=ON` persists in `build/cmake*/CMakeCache.txt` (default location; `PYASC_SETUP_BUILD_DIR` moves it) when switching to Standard without asctile. On a configuration switch, ask before deleting the cache, or override the cached option explicitly via `PYASC_SETUP_CMAKE_APPEND`. Also check the cached compiler **and** linker in `CMakeCache.txt`: if the previous build used different ones, set `PYASC_SETUP_COMPILER`/`PYASC_SETUP_LINKER` to match (the linker value is passed to `-fuse-ld=`: use `lld`, not `ld.lld`) or CMake recompiles everything. The cache tells you *how* the last build ran; it never answers *which* configuration to build now (Phase 2).

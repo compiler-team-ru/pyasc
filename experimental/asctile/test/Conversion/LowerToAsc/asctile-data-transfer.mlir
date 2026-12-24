@@ -6,12 +6,7 @@
 // INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 // See LICENSE in the root of the software repository for the full text of the License.
 
-// RUN: asctile-opt -split-input-file -asclower-asctile-data-transfer -canonicalize %s > %t
-// RUN: FileCheck %s < %t
-// RUN: FileCheck %s --check-prefix=RESULT < %t
-
-// Check result casts separately from ordered writes. MLIR may materialize
-// a result next to its allocation or after the last write to the buffer.
+// RUN: asctile-opt -split-input-file -asclower-asctile-data-transfer -canonicalize %s | FileCheck %s
 
 // CHECK-LABEL: func.func @lower_store_static(%arg0: memref<*xf32, 22>, %arg1: tensor<16x16xf32, #asctile.local<UB>>, %arg2: i32, %arg3: i32) {
 // CHECK:       %0 = builtin.unrealized_conversion_cast %arg1 : tensor<16x16xf32, #asctile.local<UB>> to !ascendc.local_tensor<16x16xf32>
@@ -309,9 +304,6 @@ func.func @lower_load_gm_l1_fp32(%arg0: memref<*xf32, 22>) -> tensor<16x64xf32, 
 // CHECK-NEXT:  }
 // CHECK-NEXT:  return %6 : tensor<16x64xf16, #asctile.local<L1>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_load_gm_l1_fp16_dynamic(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %5 : !ascendc.local_tensor<16x64xf16> to tensor<16x64xf16, #asctile.local<L1>>
-// RESULT:      return %[[RES]] : tensor<16x64xf16, #asctile.local<L1>>
 func.func @lower_load_gm_l1_fp16_dynamic(%arg0: memref<*xf16, 22>, %arg1: i32, %arg2: i32, %arg3: i32, %arg4: i32, %arg5: i32, %arg6: i32) -> tensor<16x64xf16, #asctile.local<L1>> {
   %cst = arith.constant 0.000000e+00 : f16
   %0 = asctile.tensor %arg0(%arg1, %arg2) : memref<*xf16, 22>, tensor<?x?xf16, #asctile.global>
@@ -365,9 +357,6 @@ func.func @lower_load_gm_l1_fp16_dynamic(%arg0: memref<*xf16, 22>, %arg1: i32, %
 // CHECK-NEXT:  }
 // CHECK-NEXT:  return %6 : tensor<56x64xf32, #asctile.local<L1>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_load_gm_l1_fp32_dynamic(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %5 : !ascendc.local_tensor<56x64xf32> to tensor<56x64xf32, #asctile.local<L1>>
-// RESULT:      return %[[RES]] : tensor<56x64xf32, #asctile.local<L1>>
 func.func @lower_load_gm_l1_fp32_dynamic(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i32, %arg3: i32, %arg4: i32, %arg5: i32, %arg6: i32) -> tensor<56x64xf32, #asctile.local<L1>> {
   %cst = arith.constant 0.000000e+00 : f32
   %0 = asctile.tensor %arg0(%arg1, %arg2) : memref<*xf32, 22>, tensor<?x?xf32, #asctile.global>
@@ -420,9 +409,6 @@ func.func @lower_load_gm_l1_fp32_dynamic(%arg0: memref<*xf32, 22>, %arg1: i32, %
 // CHECK-NEXT:  }
 // CHECK-NEXT:  return %6 : tensor<16x64xf32, #asctile.local<L1>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_load_gm_l1_fp16_transpose(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %5 : !ascendc.local_tensor<16x64xf32> to tensor<16x64xf32, #asctile.local<L1>>
-// RESULT:      return %[[RES]] : tensor<16x64xf32, #asctile.local<L1>>
 func.func @lower_load_gm_l1_fp16_transpose(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i32, %arg3: i32, %arg4: i32, %arg5: i32, %arg6: i32) -> tensor<16x64xf32, #asctile.local<L1>> {
   %cst = arith.constant 0.000000e+00 : f32
   %0 = asctile.tensor %arg0(%arg1, %arg2) : memref<*xf32, 22>, tensor<?x?xf32, #asctile.global>
@@ -475,9 +461,6 @@ func.func @lower_load_gm_l1_fp16_transpose(%arg0: memref<*xf32, 22>, %arg1: i32,
 // CHECK-NEXT:  }
 // CHECK-NEXT:  return %6 : tensor<50x64xf32, #asctile.local<L1>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_load_gm_l1_fp32_transpose(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %5 : !ascendc.local_tensor<50x64xf32> to tensor<50x64xf32, #asctile.local<L1>>
-// RESULT:      return %[[RES]] : tensor<50x64xf32, #asctile.local<L1>>
 func.func @lower_load_gm_l1_fp32_transpose(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i32, %arg3: i32, %arg4: i32, %arg5: i32, %arg6: i32) -> tensor<50x64xf32, #asctile.local<L1>> {
   %cst = arith.constant 0.000000e+00 : f32
   %0 = asctile.tensor %arg0(%arg1, %arg2) : memref<*xf32, 22>, tensor<?x?xf32, #asctile.global>
@@ -784,9 +767,6 @@ func.func @lower_store_3d_with_transpose(%arg0: memref<*xf32, 22>, %arg1: tensor
 // CHECK-NEXT:  ascendc.fixpipe %1, %5, %7, %9 {direction = #ascendc.copy_direction<co1, a1>} : !ascendc.local_tensor<16x32xbf16>, !ascendc.local_tensor<16x32xf32>, !ascendc.fixpipe_params_c310<0 : i32>, !ascendc.fixpipe_config
 // CHECK-NEXT:  return %2 : tensor<16x32xbf16, #asctile.local<L1>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_copy_fixpipe_relu_quantize(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<16x32xbf16> to tensor<16x32xbf16, #asctile.local<L1>>
-// RESULT:      return %[[RES]] : tensor<16x32xbf16, #asctile.local<L1>>
 func.func @lower_copy_fixpipe_relu_quantize(%arg0: tensor<16x32xf32, #asctile.local<L0C>>, %arg1: i32, %arg2: i32) -> tensor<16x32xbf16, #asctile.local<L1>> {
   %0 = asctile.copy_fixpipe %arg0 [%arg1, %arg2] {quantize, relu} : tensor<16x32xf32, #asctile.local<L0C>>, tensor<16x32xbf16, #asctile.local<L1>>
   return %0 : tensor<16x32xbf16, #asctile.local<L1>>
@@ -860,9 +840,6 @@ func.func @lower_copy_fixpipe_full_vec1(%arg0: tensor<32x64xf32, #asctile.local<
 // CHECK-NEXT:  ascendc.data_copy_nd_dma %7, %6, %25 {dims = 3 : i32, direction = #ascendc.copy_direction<gm, veccalc>} : !ascendc.local_tensor<32x16x128xf32>, !ascendc.global_tensor<128x16x32xf32>, !ascendc.nd_dma_params<f32, 3>
 // CHECK-NEXT:  return %8 : tensor<32x16x128xf32, #asctile.local<UB>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @load_ub_transpose_3d(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %7 : !ascendc.local_tensor<32x16x128xf32> to tensor<32x16x128xf32, #asctile.local<UB>>
-// RESULT:      return %[[RES]] : tensor<32x16x128xf32, #asctile.local<UB>>
 func.func @load_ub_transpose_3d(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i32, %arg3: f32, %arg4: i32) -> tensor<32x16x128xf32, #asctile.local<UB>> {
   %0 = asctile.tensor %arg0() : memref<*xf32, 22>, tensor<128x16x32xf32, #asctile.global>
   %1 = asctile.load %0[%arg1, %arg2, %arg4], %arg3, (%arg4, %arg4, %arg4) {asctile.transpose_dims = array<i32: 2, 1, 0>} : tensor<128x16x32xf32, #asctile.global>, tensor<32x16x128xf32, #asctile.local<UB>>
@@ -962,9 +939,6 @@ func.func @lower_set_value_scalar(%arg0: memref<*xf32, 22>, %arg1: f32, %arg2: i
 // CHECK-NEXT:  }
 // CHECK-NEXT:  return %6 : tensor<64x16xf16, #asctile.local<L1>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_load_gm_l1_transpose_a_l1(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %5 : !ascendc.local_tensor<64x16xf16> to tensor<64x16xf16, #asctile.local<L1>>
-// RESULT:      return %[[RES]] : tensor<64x16xf16, #asctile.local<L1>>
 func.func @lower_load_gm_l1_transpose_a_l1(%arg0: memref<*xf16, 22>, %arg1: i32, %arg2: i32, %arg3: i32, %arg4: i32) -> tensor<64x16xf16, #asctile.local<L1>> {
   %cst = arith.constant 0.000000e+00 : f16
   %0 = asctile.tensor %arg0(%arg1, %arg2) : memref<*xf16, 22>, tensor<?x?xf16, #asctile.global>
@@ -985,9 +959,6 @@ func.func @lower_load_gm_l1_transpose_a_l1(%arg0: memref<*xf16, 22>, %arg1: i32,
 // CHECK-NEXT:  ascendc.fixpipe %1, %5, %6, %8 {direction = #ascendc.copy_direction<co1, veccalc>} : !ascendc.local_tensor<16x32xf32>, !ascendc.local_tensor<16x32xf32>, !ascendc.fixpipe_params_c310<1 : i32>, !ascendc.fixpipe_config
 // CHECK-NEXT:  return %2 : tensor<16x32xf32, #asctile.local<UB>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_copy_fixpipe_to_ub_relu(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<16x32xf32> to tensor<16x32xf32, #asctile.local<UB>>
-// RESULT:      return %[[RES]] : tensor<16x32xf32, #asctile.local<UB>>
 func.func @lower_copy_fixpipe_to_ub_relu(%arg0: tensor<16x32xf32, #asctile.local<L0C>>, %arg1: i32, %arg2: i32) -> tensor<16x32xf32, #asctile.local<UB>> {
   %0 = asctile.copy_fixpipe %arg0 [%arg1, %arg2] {relu} : tensor<16x32xf32, #asctile.local<L0C>>, tensor<16x32xf32, #asctile.local<UB>>
   return %0 : tensor<16x32xf32, #asctile.local<UB>>
@@ -1007,9 +978,6 @@ func.func @lower_copy_fixpipe_to_ub_relu(%arg0: tensor<16x32xf32, #asctile.local
 // CHECK-NEXT:  }
 // CHECK-NEXT:  return %2 : tensor<16x32xf16, #asctile.local<L1>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_copy_ub_l1_fp16(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<16x32xf16> to tensor<16x32xf16, #asctile.local<L1>>
-// RESULT:      return %[[RES]] : tensor<16x32xf16, #asctile.local<L1>>
 func.func @lower_copy_ub_l1_fp16(%arg0: tensor<16x32xf16, #asctile.local<UB>>) -> tensor<16x32xf16, #asctile.local<L1>> {
   %c0_i32 = arith.constant 0 : i32
   %0 = asctile.copy %arg0[%c0_i32, %c0_i32] : tensor<16x32xf16, #asctile.local<UB>>, tensor<16x32xf16, #asctile.local<L1>>
@@ -1030,9 +998,6 @@ func.func @lower_copy_ub_l1_fp16(%arg0: tensor<16x32xf16, #asctile.local<UB>>) -
 // CHECK-NEXT:  }
 // CHECK-NEXT:  return %2 : tensor<16x32xf32, #asctile.local<L1>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_copy_ub_l1_fp32(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<16x32xf32> to tensor<16x32xf32, #asctile.local<L1>>
-// RESULT:      return %[[RES]] : tensor<16x32xf32, #asctile.local<L1>>
 func.func @lower_copy_ub_l1_fp32(%arg0: tensor<16x32xf32, #asctile.local<UB>>) -> tensor<16x32xf32, #asctile.local<L1>> {
   %c0_i32 = arith.constant 0 : i32
   %0 = asctile.copy %arg0[%c0_i32, %c0_i32] : tensor<16x32xf32, #asctile.local<UB>>, tensor<16x32xf32, #asctile.local<L1>>
@@ -1054,9 +1019,6 @@ func.func @lower_copy_ub_l1_fp32(%arg0: tensor<16x32xf32, #asctile.local<UB>>) -
 // CHECK-NEXT:  }
 // CHECK-NEXT:  return %2 : tensor<16x32xf16, #asctile.local<L1>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_copy_ub_l1_with_offsets(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<16x32xf16> to tensor<16x32xf16, #asctile.local<L1>>
-// RESULT:      return %[[RES]] : tensor<16x32xf16, #asctile.local<L1>>
 func.func @lower_copy_ub_l1_with_offsets(%arg0: tensor<16x32xf16, #asctile.local<UB>>) -> tensor<16x32xf16, #asctile.local<L1>> {
   %c0_i32 = arith.constant 0 : i32
   %c5_i32 = arith.constant 5 : i32
@@ -1078,9 +1040,6 @@ func.func @lower_copy_ub_l1_with_offsets(%arg0: tensor<16x32xf16, #asctile.local
 // CHECK-NEXT:  }
 // CHECK-NEXT:  return %2 : tensor<1x32xf16, #asctile.local<L1>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_copy_ub_l1_single_row_fp16(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<1x32xf16> to tensor<1x32xf16, #asctile.local<L1>>
-// RESULT:      return %[[RES]] : tensor<1x32xf16, #asctile.local<L1>>
 func.func @lower_copy_ub_l1_single_row_fp16(%arg0: tensor<1x32xf16, #asctile.local<UB>>) -> tensor<1x32xf16, #asctile.local<L1>> {
   %c0_i32 = arith.constant 0 : i32
   %0 = asctile.copy %arg0[%c0_i32, %c0_i32] : tensor<1x32xf16, #asctile.local<UB>>, tensor<1x32xf16, #asctile.local<L1>>
@@ -1101,9 +1060,6 @@ func.func @lower_copy_ub_l1_single_row_fp16(%arg0: tensor<1x32xf16, #asctile.loc
 // CHECK-NEXT:  }
 // CHECK-NEXT:  return %2 : tensor<4x32xf16, #asctile.local<L1>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_copy_ub_l1_unaligned_height_fp16(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<4x32xf16> to tensor<4x32xf16, #asctile.local<L1>>
-// RESULT:      return %[[RES]] : tensor<4x32xf16, #asctile.local<L1>>
 func.func @lower_copy_ub_l1_unaligned_height_fp16(%arg0: tensor<4x32xf16, #asctile.local<UB>>) -> tensor<4x32xf16, #asctile.local<L1>> {
   %c0_i32 = arith.constant 0 : i32
   %0 = asctile.copy %arg0[%c0_i32, %c0_i32] : tensor<4x32xf16, #asctile.local<UB>>, tensor<4x32xf16, #asctile.local<L1>>
@@ -1156,9 +1112,6 @@ func.func @lower_copy_ub_l1_unaligned_height_fp16(%arg0: tensor<4x32xf16, #ascti
 // CHECK-NEXT:  }
 // CHECK-NEXT:  return %6 : tensor<56x64xf32, #asctile.local<L1>>
 // CHECK-NEXT:  }
-// RESULT-LABEL: func.func @lower_load_gm_l1_b_unaligned_k_f32(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %5 : !ascendc.local_tensor<56x64xf32> to tensor<56x64xf32, #asctile.local<L1>>
-// RESULT:      return %[[RES]] : tensor<56x64xf32, #asctile.local<L1>>
 
 func.func @lower_load_gm_l1_b_unaligned_k_f32(%arg0: memref<*xf32, 22>, %arg1: i32, %arg2: i32, %arg3: i32, %arg4: i32, %arg5: i32, %arg6: i32) -> tensor<56x64xf32, #asctile.local<L1>> {
   %cst = arith.constant 0.000000e+00 : f32
@@ -1178,9 +1131,6 @@ func.func @lower_load_gm_l1_b_unaligned_k_f32(%arg0: memref<*xf32, 22>, %arg1: i
 // CHECK-NEXT:  ascendc.gather_l2 %2, %1, %5, %c0_i32, %c8_i64 : !ascendc.local_tensor<8xf32>, !ascendc.local_tensor<8xf32>, !ascendc.local_tensor<8xui32>, i32, i64
 // CHECK-NEXT:  return %3 : tensor<8xf32, #asctile.local<UB>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_reindex_i32(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %2 : !ascendc.local_tensor<8xf32> to tensor<8xf32, #asctile.local<UB>>
-// RESULT:      return %[[RES]] : tensor<8xf32, #asctile.local<UB>>
 func.func @lower_reindex_i32(%arg0: tensor<8xf32, #asctile.local<UB>>, %arg1: tensor<8xi32, #asctile.local<UB>>) -> tensor<8xf32, #asctile.local<UB>> {
   %0 = asctile.reindex %arg0, %arg1 : tensor<8xf32, #asctile.local<UB>>, tensor<8xi32, #asctile.local<UB>>, tensor<8xf32, #asctile.local<UB>>
   return %0 : tensor<8xf32, #asctile.local<UB>>
@@ -1199,9 +1149,6 @@ func.func @lower_reindex_i32(%arg0: tensor<8xf32, #asctile.local<UB>>, %arg1: te
 // CHECK-NEXT:  ascendc.gather_l2 %2, %1, %6, %c0_i32, %c8_i64 : !ascendc.local_tensor<8xf32>, !ascendc.local_tensor<8xf32>, !ascendc.local_tensor<8xui32>, i32, i64
 // CHECK-NEXT:  return %3 : tensor<8xf32, #asctile.local<UB>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_reindex_i16(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %2 : !ascendc.local_tensor<8xf32> to tensor<8xf32, #asctile.local<UB>>
-// RESULT:      return %[[RES]] : tensor<8xf32, #asctile.local<UB>>
 func.func @lower_reindex_i16(%arg0: tensor<8xf32, #asctile.local<UB>>, %arg1: tensor<8xi16, #asctile.local<UB>>) -> tensor<8xf32, #asctile.local<UB>> {
   %0 = asctile.reindex %arg0, %arg1 : tensor<8xf32, #asctile.local<UB>>, tensor<8xi16, #asctile.local<UB>>, tensor<8xf32, #asctile.local<UB>>
   return %0 : tensor<8xf32, #asctile.local<UB>>
@@ -1220,9 +1167,6 @@ func.func @lower_reindex_i16(%arg0: tensor<8xf32, #asctile.local<UB>>, %arg1: te
 // CHECK-NEXT:  ascendc.gather_l2 %2, %1, %6, %c0_i32, %c8_i64 : !ascendc.local_tensor<8xf32>, !ascendc.local_tensor<8xf32>, !ascendc.local_tensor<8xui32>, i32, i64
 // CHECK-NEXT:  return %3 : tensor<8xf32, #asctile.local<UB>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_reindex_i64(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %2 : !ascendc.local_tensor<8xf32> to tensor<8xf32, #asctile.local<UB>>
-// RESULT:      return %[[RES]] : tensor<8xf32, #asctile.local<UB>>
 func.func @lower_reindex_i64(%arg0: tensor<8xf32, #asctile.local<UB>>, %arg1: tensor<8xi64, #asctile.local<UB>>) -> tensor<8xf32, #asctile.local<UB>> {
   %0 = asctile.reindex %arg0, %arg1 : tensor<8xf32, #asctile.local<UB>>, tensor<8xi64, #asctile.local<UB>>, tensor<8xf32, #asctile.local<UB>>
   return %0 : tensor<8xf32, #asctile.local<UB>>
@@ -1239,9 +1183,6 @@ func.func @lower_reindex_i64(%arg0: tensor<8xf32, #asctile.local<UB>>, %arg1: te
 // CHECK-NEXT:  ascendc.gather_l2 %2, %1, %5, %c0_i32, %c8_i64 : !ascendc.local_tensor<8xf32>, !ascendc.local_tensor<4x8xf32>, !ascendc.local_tensor<8xui32>, i32, i64
 // CHECK-NEXT:  return %3 : tensor<8xf32, #asctile.local<UB>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_reindex_2d_src(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %2 : !ascendc.local_tensor<8xf32> to tensor<8xf32, #asctile.local<UB>>
-// RESULT:      return %[[RES]] : tensor<8xf32, #asctile.local<UB>>
 func.func @lower_reindex_2d_src(%arg0: tensor<4x8xf32, #asctile.local<UB>>, %arg1: tensor<8xi32, #asctile.local<UB>>) -> tensor<8xf32, #asctile.local<UB>> {
   %0 = asctile.reindex %arg0, %arg1 : tensor<4x8xf32, #asctile.local<UB>>, tensor<8xi32, #asctile.local<UB>>, tensor<8xf32, #asctile.local<UB>>
   return %0 : tensor<8xf32, #asctile.local<UB>>
@@ -1376,10 +1317,7 @@ module attributes {ascendc.cv_ratio = 2 : i64} {
   // CHECK-NEXT:  }
   // CHECK-NEXT:  return %2 : tensor<16x32xf16, #asctile.local<L1>>
   // CHECK-NEXT:}
-  // RESULT-LABEL: func.func @lower_copy_ub_l1_dual_vector_fp16(
-  // RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<16x32xf16> to tensor<16x32xf16, #asctile.local<L1>>
-  // RESULT:      return %[[RES]] : tensor<16x32xf16, #asctile.local<L1>>
-  func.func @lower_copy_ub_l1_dual_vector_fp16(%arg0: tensor<16x32xf16, #asctile.local<UB>>) -> tensor<16x32xf16, #asctile.local<L1>> {
+        func.func @lower_copy_ub_l1_dual_vector_fp16(%arg0: tensor<16x32xf16, #asctile.local<UB>>) -> tensor<16x32xf16, #asctile.local<L1>> {
     %c0_i32 = arith.constant 0 : i32
     %c5_i32 = arith.constant 5 : i32
     %0 = asctile.copy %arg0[%c5_i32, %c0_i32] : tensor<16x32xf16, #asctile.local<UB>>, tensor<16x32xf16, #asctile.local<L1>>
@@ -1401,10 +1339,7 @@ module attributes {ascendc.cv_ratio = 2 : i64} {
   // CHECK-NEXT:  }
   // CHECK-NEXT:  return %2 : tensor<16x32xf32, #asctile.local<L1>>
   // CHECK-NEXT:}
-  // RESULT-LABEL: func.func @lower_copy_ub_l1_dual_vector_fp32(
-  // RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<16x32xf32> to tensor<16x32xf32, #asctile.local<L1>>
-  // RESULT:      return %[[RES]] : tensor<16x32xf32, #asctile.local<L1>>
-  func.func @lower_copy_ub_l1_dual_vector_fp32(%arg0: tensor<16x32xf32, #asctile.local<UB>>) -> tensor<16x32xf32, #asctile.local<L1>> {
+        func.func @lower_copy_ub_l1_dual_vector_fp32(%arg0: tensor<16x32xf32, #asctile.local<UB>>) -> tensor<16x32xf32, #asctile.local<L1>> {
     %c0_i32 = arith.constant 0 : i32
     %c3_i32 = arith.constant 3 : i32
     %0 = asctile.copy %arg0[%c3_i32, %c0_i32] : tensor<16x32xf32, #asctile.local<UB>>, tensor<16x32xf32, #asctile.local<L1>>
@@ -1426,10 +1361,7 @@ module attributes {ascendc.cv_ratio = 2 : i64} {
   // CHECK-NEXT:  }
   // CHECK-NEXT:  return %2 : tensor<16x128xf32, #asctile.local<L1>>
   // CHECK-NEXT:}
-  // RESULT-LABEL: func.func @lower_copy_ub_l1_dual_vector_split_by_m_fp32(
-  // RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<16x128xf32> to tensor<16x128xf32, #asctile.local<L1>>
-  // RESULT:      return %[[RES]] : tensor<16x128xf32, #asctile.local<L1>>
-  func.func @lower_copy_ub_l1_dual_vector_split_by_m_fp32(%arg0: tensor<8x128xf32, #asctile.local<UB>>) -> tensor<16x128xf32, #asctile.local<L1>> {
+        func.func @lower_copy_ub_l1_dual_vector_split_by_m_fp32(%arg0: tensor<8x128xf32, #asctile.local<UB>>) -> tensor<16x128xf32, #asctile.local<L1>> {
     %c0_i32 = arith.constant 0 : i32
     %c8_i32 = arith.constant 8 : i32
     %0 = asctile.copy %arg0[%c8_i32, %c0_i32] : tensor<8x128xf32, #asctile.local<UB>>, tensor<16x128xf32, #asctile.local<L1>>
@@ -1451,10 +1383,7 @@ module attributes {ascendc.cv_ratio = 2 : i64} {
   // CHECK-NEXT:  }
   // CHECK-NEXT:  return %2 : tensor<16x128xf32, #asctile.local<L1>>
   // CHECK-NEXT:}
-  // RESULT-LABEL: func.func @lower_copy_ub_l1_dual_vector_split_by_n_fp32(
-  // RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<16x128xf32> to tensor<16x128xf32, #asctile.local<L1>>
-  // RESULT:      return %[[RES]] : tensor<16x128xf32, #asctile.local<L1>>
-  func.func @lower_copy_ub_l1_dual_vector_split_by_n_fp32(%arg0: tensor<16x64xf32, #asctile.local<UB>>) -> tensor<16x128xf32, #asctile.local<L1>> {
+        func.func @lower_copy_ub_l1_dual_vector_split_by_n_fp32(%arg0: tensor<16x64xf32, #asctile.local<UB>>) -> tensor<16x128xf32, #asctile.local<L1>> {
     %c0_i32 = arith.constant 0 : i32
     %c64_i32 = arith.constant 64 : i32
     %0 = asctile.copy %arg0[%c0_i32, %c64_i32] : tensor<16x64xf32, #asctile.local<UB>>, tensor<16x128xf32, #asctile.local<L1>>
@@ -1478,10 +1407,7 @@ module attributes {ascendc.cv_ratio = 2 : i64} {
   // CHECK-NEXT:  }
   // CHECK-NEXT:  return %2 : tensor<16x128xf32, #asctile.local<L1>>
   // CHECK-NEXT:}
-  // RESULT-LABEL: func.func @lower_copy_ub_l1_join_by_m_fp32(
-  // RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<16x128xf32> to tensor<16x128xf32, #asctile.local<L1>>
-  // RESULT:      return %[[RES]] : tensor<16x128xf32, #asctile.local<L1>>
-  func.func @lower_copy_ub_l1_join_by_m_fp32(%arg0: tensor<8x128xf32, #asctile.local<UB>>) -> tensor<16x128xf32, #asctile.local<L1>> {
+        func.func @lower_copy_ub_l1_join_by_m_fp32(%arg0: tensor<8x128xf32, #asctile.local<UB>>) -> tensor<16x128xf32, #asctile.local<L1>> {
     %c0_i32 = arith.constant 0 : i32
     %0 = asctile.copy %arg0[%c0_i32, %c0_i32] {distrib = #asctile.distrib_mode<join_by_m>} : tensor<8x128xf32, #asctile.local<UB>>, tensor<16x128xf32, #asctile.local<L1>>
     return %0 : tensor<16x128xf32, #asctile.local<L1>>
@@ -1504,10 +1430,7 @@ module attributes {ascendc.cv_ratio = 2 : i64} {
   // CHECK-NEXT:  }
   // CHECK-NEXT:  return %2 : tensor<16x128xf32, #asctile.local<L1>>
   // CHECK-NEXT:}
-  // RESULT-LABEL: func.func @lower_copy_ub_l1_join_by_n_fp32(
-  // RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<16x128xf32> to tensor<16x128xf32, #asctile.local<L1>>
-  // RESULT:      return %[[RES]] : tensor<16x128xf32, #asctile.local<L1>>
-  func.func @lower_copy_ub_l1_join_by_n_fp32(%arg0: tensor<16x64xf32, #asctile.local<UB>>) -> tensor<16x128xf32, #asctile.local<L1>> {
+        func.func @lower_copy_ub_l1_join_by_n_fp32(%arg0: tensor<16x64xf32, #asctile.local<UB>>) -> tensor<16x128xf32, #asctile.local<L1>> {
     %c0_i32 = arith.constant 0 : i32
     %0 = asctile.copy %arg0[%c0_i32, %c0_i32] {distrib = #asctile.distrib_mode<join_by_n>} : tensor<16x64xf32, #asctile.local<UB>>, tensor<16x128xf32, #asctile.local<L1>>
     return %0 : tensor<16x128xf32, #asctile.local<L1>>
@@ -1531,10 +1454,7 @@ module attributes {ascendc.cv_ratio = 2 : i64} {
   // CHECK-NEXT:  }
   // CHECK-NEXT:  return %2 : tensor<16x64xf32, #asctile.local<L1>>
   // CHECK-NEXT:}
-  // RESULT-LABEL: func.func @lower_copy_ub_l1_full_vec0_fp32(
-  // RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<16x64xf32> to tensor<16x64xf32, #asctile.local<L1>>
-  // RESULT:      return %[[RES]] : tensor<16x64xf32, #asctile.local<L1>>
-  func.func @lower_copy_ub_l1_full_vec0_fp32(%arg0: tensor<16x64xf32, #asctile.local<UB>>) -> tensor<16x64xf32, #asctile.local<L1>> {
+        func.func @lower_copy_ub_l1_full_vec0_fp32(%arg0: tensor<16x64xf32, #asctile.local<UB>>) -> tensor<16x64xf32, #asctile.local<L1>> {
     %c0_i32 = arith.constant 0 : i32
     %0 = asctile.copy %arg0[%c0_i32, %c0_i32] {distrib = #asctile.distrib_mode<full_vec0>} : tensor<16x64xf32, #asctile.local<UB>>, tensor<16x64xf32, #asctile.local<L1>>
     return %0 : tensor<16x64xf32, #asctile.local<L1>>
@@ -1558,10 +1478,7 @@ module attributes {ascendc.cv_ratio = 2 : i64} {
   // CHECK-NEXT:  }
   // CHECK-NEXT:  return %2 : tensor<16x64xf16, #asctile.local<L1>>
   // CHECK-NEXT:}
-  // RESULT-LABEL: func.func @lower_copy_ub_l1_full_vec1_fp16(
-  // RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<16x64xf16> to tensor<16x64xf16, #asctile.local<L1>>
-  // RESULT:      return %[[RES]] : tensor<16x64xf16, #asctile.local<L1>>
-  func.func @lower_copy_ub_l1_full_vec1_fp16(%arg0: tensor<16x64xf16, #asctile.local<UB>>) -> tensor<16x64xf16, #asctile.local<L1>> {
+        func.func @lower_copy_ub_l1_full_vec1_fp16(%arg0: tensor<16x64xf16, #asctile.local<UB>>) -> tensor<16x64xf16, #asctile.local<L1>> {
     %c0_i32 = arith.constant 0 : i32
     %0 = asctile.copy %arg0[%c0_i32, %c0_i32] {distrib = #asctile.distrib_mode<full_vec1>} : tensor<16x64xf16, #asctile.local<UB>>, tensor<16x64xf16, #asctile.local<L1>>
     return %0 : tensor<16x64xf16, #asctile.local<L1>>

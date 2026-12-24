@@ -18,7 +18,6 @@
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/Builders.h"
-#include "llvm/Config/llvm-config.h"
 
 namespace mlir {
 namespace ascendc {

@@ -780,10 +780,9 @@ struct ConvertTransferRead : public OpConversionPattern<vector::TransferReadOp> 
         if (op.getVectorType().getElementType().isInteger(1))
             return failure();
         bool contiguous = isContiguousTransfer(
-            ascvf2::getTransferBase(op), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
+            op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
         bool broadcast = isBroadcastTransfer(
-            op, ascvf2::getTransferBase(op), op.getVectorType(), op.getInBounds(), op.getPermutationMap(),
-            op.getIndices());
+            op, op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
         if (!contiguous && !broadcast)
             return failure();
         std::optional<ascendc::LoadDist> loadDist;
@@ -826,7 +825,7 @@ struct ConvertTransferRead : public OpConversionPattern<vector::TransferReadOp> 
         }
 
         Value destination = createRegTensor(rewriter, op.getLoc(), op.getVectorType().getElementType());
-        Value remappedSource = rewriter.getRemappedValue(ascvf2::getTransferBase(op));
+        Value remappedSource = rewriter.getRemappedValue(op.getBase());
         Value flatSource = getFlatSource(remappedSource);
         bool isFlatSource = static_cast<bool>(flatSource);
         Value sourceMemref = flatSource ? rewriter.getRemappedValue(flatSource) : remappedSource;
@@ -855,8 +854,7 @@ struct ConvertTransferWrite : public OpConversionPattern<vector::TransferWriteOp
         ConversionPatternRewriter& rewriter) const override
     {
         if (!isContiguousTransfer(
-                ascvf2::getTransferBase(op), op.getVectorType(), op.getInBounds(), op.getPermutationMap(),
-                op.getIndices()))
+                op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices()))
             return failure();
         if (op.getVectorType().getElementType().isInteger(1))
             return failure();
@@ -896,7 +894,7 @@ struct ConvertTransferWrite : public OpConversionPattern<vector::TransferWriteOp
                 return failure();
         }
         Value vector = rewriter.getRemappedValue(op.getVector());
-        Value remappedSource = rewriter.getRemappedValue(ascvf2::getTransferBase(op));
+        Value remappedSource = rewriter.getRemappedValue(op.getBase());
         Value flatSource = getFlatSource(remappedSource);
         bool isFlatSource = static_cast<bool>(flatSource);
         Value sourceMemref = flatSource ? rewriter.getRemappedValue(flatSource) : remappedSource;
@@ -1288,16 +1286,13 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
             [](vector::ConstantMaskOp op) { return !isSupportedConstantMask(op); });
         target.addDynamicallyLegalOp<vector::TransferReadOp>([](vector::TransferReadOp op) {
             return !isContiguousTransfer(
-                       ascvf2::getTransferBase(op), op.getVectorType(), op.getInBounds(), op.getPermutationMap(),
-                       op.getIndices()) &&
+                       op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices()) &&
                    !isBroadcastTransfer(
-                       op, ascvf2::getTransferBase(op), op.getVectorType(), op.getInBounds(), op.getPermutationMap(),
-                       op.getIndices());
+                       op, op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
         });
         target.addDynamicallyLegalOp<vector::TransferWriteOp>([](vector::TransferWriteOp op) {
             return !isContiguousTransfer(
-                ascvf2::getTransferBase(op), op.getVectorType(), op.getInBounds(), op.getPermutationMap(),
-                op.getIndices());
+                op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
         });
         target.addDynamicallyLegalOp<vector::BroadcastOp>(
             [](vector::BroadcastOp op) { return !isSupportedVectorBroadcast(op); });

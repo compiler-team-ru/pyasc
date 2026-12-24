@@ -6,12 +6,7 @@
 // INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 // See LICENSE in the root of the software repository for the full text of the License.
 
-// RUN: asctile-opt -asclower-tensor -canonicalize %s > %t
-// RUN: FileCheck %s < %t
-// RUN: FileCheck %s --check-prefix=RESULT < %t
-
-// Check result casts separately from ordered writes. MLIR may materialize
-// a result next to its allocation or after the last write to the buffer.
+// RUN: asctile-opt -asclower-tensor -canonicalize %s | FileCheck %s
 
 // CHECK-LABEL: func.func @lower_empty() -> (tensor<8x16xi16, #asctile.local<UB>>, tensor<16x32xf32, #asctile.local<L0C>>) {
 // CHECK-NEXT:  %0 = ascendc.local_tensor_auto veccalc() : <8x16xi16>
@@ -53,9 +48,6 @@ func.func @lower_extract_slice_1d(%arg0: tensor<32xf32, #asctile.local<UB>>, %ar
 // CHECK-NEXT:  ascendc.data_copy_l2 %1, %7, %3 {direction = #ascendc.copy_direction<veccalc, veccalc>} : !ascendc.local_tensor<32x32xf32>, !ascendc.local_tensor<32x64xf32>, !ascendc.data_copy_params
 // CHECK-NEXT:  return %2 : tensor<32x32xf32, #asctile.local<UB>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_extract_slice_2d(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %1 : !ascendc.local_tensor<32x32xf32> to tensor<32x32xf32, #asctile.local<UB>>
-// RESULT:      return %[[RES]] : tensor<32x32xf32, #asctile.local<UB>>
 func.func @lower_extract_slice_2d(%arg0: tensor<32x64xf32, #asctile.local<UB>>, %arg1: index, %arg2: index) -> tensor<32x32xf32, #asctile.local<UB>> {
   %extracted_slice = tensor.extract_slice %arg0[%arg1, %arg2] [32, 32] [32, 1] : tensor<32x64xf32, #asctile.local<UB>> to tensor<32x32xf32, #asctile.local<UB>>
   return %extracted_slice : tensor<32x32xf32, #asctile.local<UB>>

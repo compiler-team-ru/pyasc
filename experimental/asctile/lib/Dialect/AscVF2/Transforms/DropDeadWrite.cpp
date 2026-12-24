@@ -175,7 +175,7 @@ void eraseDeadTemporaryWrites(func::FuncOp func, IRRewriter& rewriter)
 {
     DenseSet<Value> roots;
     func.walk([&](vector::TransferWriteOp write) {
-        std::optional<Value> root = ascvf2::resolveTensorAliasRoot(ascvf2::getTransferBase(write));
+        std::optional<Value> root = ascvf2::resolveTensorAliasRoot(write.getBase());
         if (root && isPrivateTemporaryRoot(*root))
             roots.insert(*root);
     });
@@ -183,7 +183,7 @@ void eraseDeadTemporaryWrites(func::FuncOp func, IRRewriter& rewriter)
     for (Value root : roots) {
         bool hasRead = false;
         func.walk([&](vector::TransferReadOp read) {
-            auto readRoot = ascvf2::resolveTensorAliasRoot(ascvf2::getTransferBase(read));
+            auto readRoot = ascvf2::resolveTensorAliasRoot(read.getBase());
             hasRead |= readRoot == root;
         });
         if (hasRead)
@@ -191,7 +191,7 @@ void eraseDeadTemporaryWrites(func::FuncOp func, IRRewriter& rewriter)
 
         SmallVector<vector::TransferWriteOp, 4> writes;
         func.walk([&](vector::TransferWriteOp write) {
-            auto writeRoot = ascvf2::resolveTensorAliasRoot(ascvf2::getTransferBase(write));
+            auto writeRoot = ascvf2::resolveTensorAliasRoot(write.getBase());
             if (writeRoot == root)
                 writes.push_back(write);
         });

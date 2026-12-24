@@ -23,7 +23,6 @@
 #include "mlir/Dialect/Tensor/IR/Tensor.h"
 #include "mlir/Dialect/Vector/IR/VectorOps.h"
 #include "mlir/Transforms/DialectConversion.h"
-#include "llvm/Config/llvm-config.h"
 
 namespace mlir {
 namespace ascvf2 {
@@ -943,9 +942,6 @@ struct VectorizePass : public ascvf2::impl::VectorizeBase<VectorizePass> {
         };
         typeConverter.addSourceMaterialization(materialize);
         typeConverter.addTargetMaterialization(materialize);
-#if LLVM_VERSION_MAJOR < 22
-        typeConverter.addArgumentMaterialization(materialize);
-#endif
         VFInfo vfInfo{func};
         MLIRContext* context = func.getContext();
         ConversionTarget target(*context);

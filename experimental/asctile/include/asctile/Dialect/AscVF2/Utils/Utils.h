@@ -21,7 +21,6 @@
 #include "mlir/Support/LogicalResult.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/Config/llvm-config.h"
 
 #include <optional>
 
@@ -32,17 +31,6 @@ inline constexpr llvm::StringRef loadUnpackAttr = "ascvf2.load_unpack";
 inline constexpr llvm::StringRef storePackAttr = "ascvf2.store_pack";
 inline constexpr llvm::StringRef unalignAttr = "ascvf2.unalign";
 inline constexpr llvm::StringRef vectorFuncAttr = "ascvf2.vector_func";
-
-// MLIR renamed the memref operand of vector.transfer_read/write to base.
-template <typename TransferOp>
-Value getTransferBase(TransferOp op)
-{
-#if LLVM_VERSION_MAJOR >= 22
-    return op.getBase();
-#else
-    return op.getSource();
-#endif
-}
 
 enum class ReductionMode {
     FinalAxis,

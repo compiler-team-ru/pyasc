@@ -18,11 +18,6 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/IR/DialectImplementation.h"
-#include "llvm/Config/llvm-config.h"
-
-#if LLVM_VERSION_MAJOR >= 22
-#include "mlir/Dialect/Vector/Interfaces/MaskableOpInterface.h"
-#endif
 
 // Inline dialect definitions
 #include "asctile/Dialect/AscVF2/IR/AscVF2Dialect.cpp.inc"

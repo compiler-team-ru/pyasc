@@ -6,12 +6,7 @@
 // INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 // See LICENSE in the root of the software repository for the full text of the License.
 
-// RUN: asctile-opt -asclower-asctile -canonicalize -split-input-file %s > %t
-// RUN: FileCheck %s < %t
-// RUN: FileCheck %s --check-prefix=RESULT < %t
-
-// Check result casts separately from ordered writes. MLIR may materialize
-// a result next to its allocation or after the last write to the buffer.
+// RUN: asctile-opt -asclower-asctile -canonicalize -split-input-file %s | FileCheck %s
 
 // CHECK-LABEL: func.func @lower_tensor_static(%arg0: memref<*xf32, 22>) -> tensor<16x8xf32, #asctile.global> {
 // CHECK-NEXT:  %0 = ascendc.global_tensor : !ascendc.global_tensor<16x8xf32>
@@ -42,9 +37,6 @@ func.func @lower_tensor_dynamic(%arg0: memref<*xi32, 22>, %arg1: i32, %arg2: i32
 // CHECK-NEXT:  ascendc.global_tensor.set_l2_cache_hint %0 {mode = 0 : i32, rwMode = 3 : i32} : !ascendc.global_tensor<16x8xf32>
 // CHECK-NEXT:  return %1 : tensor<16x8xf32, #asctile.global>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_tensor_l2_cache_disabled(
-// RESULT:      %1 = builtin.unrealized_conversion_cast %0 : !ascendc.global_tensor<16x8xf32> to tensor<16x8xf32, #asctile.global>
-// RESULT:      return %1 : tensor<16x8xf32, #asctile.global>
 func.func @lower_tensor_l2_cache_disabled(%arg0: memref<*xf32, 22>) -> tensor<16x8xf32, #asctile.global> {
   %0 = asctile.tensor %arg0() {disableL2Cache} : memref<*xf32, 22>, tensor<16x8xf32, #asctile.global>
   return %0 : tensor<16x8xf32, #asctile.global>
@@ -93,10 +85,6 @@ func.func @lower_reshape(%arg0: tensor<16x16xf32, #asctile.local<UB>>) -> tensor
 // CHECK-NEXT:  ascendc.broadcast %5, %0, %c1_i32, %c16_i32, %c32_i32, %c1_i32, %c16_i32, %c1_i32 {operandSegmentSizes = array<i32: 1, 1, 3, 3>} : !ascendc.local_tensor<16x32xf32>, !ascendc.local_tensor<16x1xf32>, i32, i32, i32, i32, i32, i32
 // CHECK-NEXT:  return %3, %6 : tensor<16xf32, #asctile.local<UB>>, tensor<16x32xf32, #asctile.local<UB>>
 // CHECK-NEXT:}
-// RESULT-LABEL: func.func @lower_broadcast(
-// RESULT:      %[[RES:[0-9]+]] = builtin.unrealized_conversion_cast %2 : !ascendc.local_tensor<16xf32> to tensor<16xf32, #asctile.local<UB>>
-// RESULT:      %6 = builtin.unrealized_conversion_cast %5 : !ascendc.local_tensor<16x32xf32> to tensor<16x32xf32, #asctile.local<UB>>
-// RESULT:      return %[[RES]], %6 : tensor<16xf32, #asctile.local<UB>>, tensor<16x32xf32, #asctile.local<UB>>
 func.func @lower_broadcast(%arg0: tensor<1xf32, #asctile.local<UB>>, %arg1: tensor<16x1xf32, #asctile.local<UB>>) -> (tensor<16xf32, #asctile.local<UB>>, tensor<16x32xf32, #asctile.local<UB>>) {
   %0 = asctile.broadcast %arg0 : tensor<1xf32, #asctile.local<UB>> to tensor<16xf32, #asctile.local<UB>>
   %1 = asctile.broadcast %arg1 : tensor<16x1xf32, #asctile.local<UB>> to tensor<16x32xf32, #asctile.local<UB>>

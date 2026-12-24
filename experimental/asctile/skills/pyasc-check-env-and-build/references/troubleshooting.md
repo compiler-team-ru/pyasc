@@ -9,8 +9,8 @@ Open this when a phase of the skill fails or a check reports something unexpecte
 | No candidate found anywhere (Phase 1 search) | Toolchain not installed | Report, then offer to download the pre-built LLVM+MLIR tarball (version and x86_64/aarch64 links in `experimental/asctile/docs/installation/build-from-source.rst`); ask before downloading |
 | Candidate fails the checklist: `MLIRConfig.cmake` / headers / `mlir-tblgen` missing | Incomplete installation, or a distro package (`/usr/lib/llvm-*`) picked up by mistake | Report exactly which paths are missing; keep searching for the pre-built tarball — distro packages are not documented or tested |
 | `llvm-config --version` differs from the documented toolchain version | Wrong LLVM version; the build does not constrain it at configure time and fails later | Stop and ask; use the documented version |
-| `Permission denied` running `<LLVM_INSTALL_PREFIX>/bin/*` | Lost execute bits | Ask the user, then `chmod +x $LLVM_INSTALL_PREFIX/bin/*` |
-| `which FileCheck` is empty after a successful build | `<LLVM_INSTALL_PREFIX>/bin` not on PATH | `export PATH="$LLVM_INSTALL_PREFIX/bin:$PATH"` — lit/pytest from the repo root and the `pyasc-generate-pass-test` skill need FileCheck on PATH |
+| `Permission denied` running `$LLVM_INSTALL_PREFIX/bin/*` | Lost execute bits | Ask the user, then `chmod +x $LLVM_INSTALL_PREFIX/bin/*` |
+| `which FileCheck` is empty after a successful build | `$LLVM_INSTALL_PREFIX/bin` not on PATH | `export PATH="$LLVM_INSTALL_PREFIX/bin:$PATH"` — lit/pytest from the repo root and the `pyasc-generate-pass-test` skill need FileCheck on PATH |
 
 ## Build tools and build
 

@@ -19,7 +19,6 @@
 #include "mlir/IR/BuiltinTypeInterfaces.h"
 #include "mlir/IR/BuiltinTypes.h"
 #include "mlir/Transforms/DialectConversion.h"
-#include "llvm/Config/llvm-config.h"
 
 #include <optional>
 
@@ -60,9 +59,6 @@ struct LoweringTypeConverter : public TypeConverter {
         addConversion([](Type type) { return std::optional<Type>{type}; });
         addSourceMaterialization(addUnrealizedCast);
         addTargetMaterialization(addUnrealizedCast);
-#if LLVM_VERSION_MAJOR < 22
-        addArgumentMaterialization(addUnrealizedCast);
-#endif
     }
 };
 

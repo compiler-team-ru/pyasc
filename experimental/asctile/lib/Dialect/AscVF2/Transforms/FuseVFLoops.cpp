@@ -158,7 +158,7 @@ std::optional<DenseSet<int64_t>> getTransferOffsets(Operation* operation, const 
     if (!read && !write)
         return std::nullopt;
 
-    Value source = read ? ascvf2::getTransferBase(read) : ascvf2::getTransferBase(write);
+    Value source = read ? read.getBase() : write.getBase();
     auto sourceType = dyn_cast<MemRefType>(source.getType());
     if (!sourceType || !sourceType.hasStaticShape() || !sourceType.getLayout().isIdentity())
         return std::nullopt;
@@ -244,9 +244,8 @@ void collectFootprints(
 
     if (!isa<vector::TransferReadOp, vector::TransferWriteOp>(operation))
         return;
-    Value source = isa<vector::TransferReadOp>(operation) ?
-                       ascvf2::getTransferBase(cast<vector::TransferReadOp>(operation)) :
-                       ascvf2::getTransferBase(cast<vector::TransferWriteOp>(operation));
+    Value source = isa<vector::TransferReadOp>(operation) ? cast<vector::TransferReadOp>(operation).getBase() :
+                                                            cast<vector::TransferWriteOp>(operation).getBase();
     std::optional<Value> root = ascvf2::resolveTensorAliasRoot(source);
     auto offsets = getTransferOffsets(operation, context);
     if (!root || !offsets) {
