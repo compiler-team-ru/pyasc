@@ -58,18 +58,10 @@ class CompileOptions(CompileOptionsBase):
     **This feature is enabled by default** on supported platforms (such as ``Ascend950PR_9599``).
     """
 
-    vf_fusion: Literal[0, 1, 2] = 0
+    vf_fusion: bool = False
     """
     Fuse groups of consecutive vector operations into VF blocks using Ascend C register API.
     This feature may help to eliminate unnecessary memory transfers and improve data locality.
-
-    ===== ======
-    Value Effect
-    ===== ======
-    ``0`` Disable the feature (default)
-    ``1`` Enable the feature, use a legacy implementation (recommended)
-    ``2`` Enable the feature, use a modern implementation
-    ===== ======
     """
 
     ooo_scheduler: bool = False
@@ -98,8 +90,6 @@ class Compiler(CompilerBase):
         super().__init__(options)
         if self.options.cv_ratio not in (1, 2):
             raise RuntimeError(f"'cv_ratio' is only allowed to be 1, 2 for the {self.arch} architecture")
-        if self.options.vf_fusion not in (0, 1, 2):
-            raise RuntimeError("'vf_fusion' is only allowed to be 0, 1, 2")
         if self.options.vf_fusion and self.arch != CompilationArch.C310:
             raise RuntimeError(f"VF fusion is not supported for the {self.arch} architecture")
 
@@ -171,7 +161,7 @@ class Compiler(CompilerBase):
                                                  self.options.reuse_alloc)
             asctile.passes.asctile.add_mark_schedule_task(pm)
             asctile.passes.asctile.add_schedule_ooo_execution(pm, solve_callback)
-        if self.options.vf_fusion == 2:
+        if self.options.vf_fusion:
             asctile.passes.ascvf2.add_outline_vf_group(pm)
             asctile.passes.common.add_canonicalizer(pm)
             asctile.passes.ascvf2.add_shrink_vf_signature(pm)
@@ -235,21 +225,8 @@ class Compiler(CompilerBase):
         passes.ascendc.add_hoist_tensor_allocation(pm, exclude_in_out=not arch_c310)
         asctile.passes.ascendc.add_refine_cube_position(pm)
         asctile.passes.common.add_canonicalizer(pm)
-        if self.options.vf_fusion == 1:
-            asctile.passes.ascvf.add_promote_cast_ops(pm)
-            asctile.passes.ascvf.add_find_vf_group(pm)
-            asctile.passes.ascvf.add_canonicalize_vf_group(pm)
-            asctile.passes.ascvf.add_lower_to_reg(pm)
-            asctile.passes.common.add_canonicalizer(pm)
-            passes.common.add_cse(pm)
-            asctile.passes.ascvf.add_dispatch_vf_fusion(pm)
-            asctile.passes.ascvf.add_canonicalize_vf_group(pm)
-            asctile.passes.common.add_canonicalizer(pm)
-            passes.common.add_cse(pm)
         if self.options.reuse_alloc:
             asctile.passes.ascendc.add_reuse_tensor_allocation(pm)
-        if self.options.vf_fusion == 1:
-            asctile.passes.ascvf.add_materialize_load_store(pm)
         asctile.passes.ascendc.add_dispatch_alloc(pm)
         asctile.passes.ascendc.add_unify_bias_tensor(pm)
         passes.ascendc.add_unify_pipe(pm)

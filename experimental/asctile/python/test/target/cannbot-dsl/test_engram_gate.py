@@ -41,7 +41,7 @@ EPS = 1.0e-6
 CLAMP_VALUE = 1.0e-6
 
 
-@asctile.jit(reuse_alloc=True, vf_fusion=2)
+@asctile.jit(reuse_alloc=True, vf_fusion=True)
 def engram_gate_kernel(x_ptr: asctile.GlobalAddress, key_ptr: asctile.GlobalAddress, value_ptr: asctile.GlobalAddress,
                        weight_ptr: asctile.GlobalAddress, out_ptr: asctile.GlobalAddress,
                        mask_ptr: asctile.GlobalAddress, total_tokens: asctile.ConstExpr, hc_mult: asctile.ConstExpr,

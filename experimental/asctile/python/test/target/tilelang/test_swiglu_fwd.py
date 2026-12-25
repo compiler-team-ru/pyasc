@@ -25,7 +25,7 @@ from asc.experimental import asctile
 from asc.runtime import config as runtime_config
 
 
-@asctile.jit(vf_fusion=2)
+@asctile.jit(vf_fusion=True)
 def swiglu_forward_kernel(
     x_ptr: asctile.GlobalAddress,
     out_ptr: asctile.GlobalAddress,
