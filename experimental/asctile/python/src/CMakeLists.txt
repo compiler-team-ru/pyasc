@@ -20,8 +20,6 @@ target_link_libraries(${TARGET_NAME} PRIVATE
   AscBufTransforms
   AscTileDialect
   AscTileTransforms
-  AscVFDialect
-  AscVFTransforms
   AscVF2Dialect
   AscVF2Transforms
   AscBufToAscendC

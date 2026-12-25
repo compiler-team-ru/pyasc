@@ -73,7 +73,6 @@ def setup_generated_mlir_docs():
         ("Dialects/AscBuf.md", "ascbuf.md"),
         ("Dialects/AscendC.md", "ascendc.md"),
         ("Dialects/AscTile.md", "asctile.md"),
-        ("Dialects/AscVF.md", "ascvf.md"),
         ("Dialects/AscVF2.md", "ascvf2.md"),
         ("Dialects/EmitAsc.md", "emitasc.md"),
     ]
@@ -87,7 +86,6 @@ def setup_generated_mlir_docs():
         ("AscendCPasses.md", "ascendc.md", "AscendC"),
         ("AscTileAscendCPasses.md", "ascendcext.md", "AscendC (from AscTile extension)"),
         ("AscTilePasses.md", "asctile.md", "AscTile"),
-        ("AscVFPasses.md", "ascvf.md", "AscVF"),
         ("AscVF2Passes.md", "ascvf2.md", "AscVF2"),
         ("LowerToAsc.md", "lowertoasc.md", "LowerToAsc"),
     ]

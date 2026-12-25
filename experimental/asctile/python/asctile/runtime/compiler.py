@@ -249,7 +249,6 @@ class Compiler(CompilerBase):
                 passes.ascendc.add_insert_que_sync(pm)
             passes.ascendc.add_unify_pipe(pm)
             asctile.passes.common.add_canonicalizer(pm)
-        asctile.passes.ascvf.add_inline_vf_group(pm)
         asctile.passes.ascvf2.add_wrap_vec_scope(pm)
         passes.ascendc.add_declare_py_struct(pm)
         passes.ascendc.add_generate_boilerplate(pm)

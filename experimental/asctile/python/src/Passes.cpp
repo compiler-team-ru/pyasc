@@ -15,7 +15,6 @@
 #include "asctile/Dialect/AscBuf/Transforms/Passes.h"
 #include "asctile/Dialect/AscTile/Transforms/OOOScheduler.h"
 #include "asctile/Dialect/AscTile/Transforms/Passes.h"
-#include "asctile/Dialect/AscVF/Transforms/Passes.h"
 #include "asctile/Dialect/AscVF2/Transforms/Passes.h"
 
 #include "mlir/Conversion/AffineToStandard/AffineToStandard.h"
@@ -224,25 +223,6 @@ void defineAscTilePasses(py::module& mod)
         .def_readwrite("depths", &ScheduleSolution::depths);
 }
 
-void defineAscVFPasses(py::module& mod)
-{
-    using namespace ascvf;
-    using namespace pybind11::literals;
-    auto m = mod.def_submodule("ascvf");
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_canonicalize_vf_group", createCanonicalizeVFGroupPass);
-    DEFINE_ADD_PASS("add_dispatch_vf_fusion", createDispatchVFFusionPass);
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_eliminate_common_mask", createEliminateCommonMaskPass);
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_erase_barrier", createEraseBarrierPass);
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_eliminate_data_transfer", createEliminateDataTransferPass);
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_find_vf_group", createFindVFGroupPass);
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_fuse_vf_for", createFuseVFForPass);
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_inline_vf_group", createInlineVFGroupPass);
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_lower_to_reg", createLowerToRegPass);
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_materialize_load_store", createMaterializeLoadStorePass);
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_promote_cast_ops", createPromoteCastOpsPass);
-    DEFINE_ADD_PASS_ON(func::FuncOp, "add_reorder_ops_in_vec_scope", createReorderOpsInVecScopePass);
-}
-
 void defineAscVF2Passes(py::module& mod)
 {
     using namespace ascvf2;
@@ -308,7 +288,6 @@ void mlir::asctile::initPassesModule(py::module&& m)
     defineAscBufPasses(m);
     defineAscendCPasses(m);
     defineAscTilePasses(m);
-    defineAscVFPasses(m);
     defineAscVF2Passes(m);
     defineCommonPasses(m);
     defineLowerToAscPasses(m);

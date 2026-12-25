@@ -175,11 +175,10 @@ Other options in @python/asctile/runtime/compiler.py (CompileOptions dataclass).
 - `../../python/asc/_C/`: pybind11 bindings to C++ backend (`libpyasc`)
 - `../../include/ascir/`: C++ header files and TableGen definitions for the upstream dialects (AscendC, EmitAsc)
 - `../../lib/Dialect/Asc/`: Asc dialect IR and optimization passes
-- `include/asctile/`: C++ header files and TableGen definitions for the extension dialects (AscTile, AscVF)
+- `include/asctile/`: C++ header files and TableGen definitions for the extension dialects (AscTile)
 - `python/asctile/`: AscTile frontend API and JIT decorator (wrapper over asc)
 - `lib/Dialect/AscTile/`: AscTile dialect IR and optimization passes
 - `lib/Dialect/AscTile/Transforms/`: AscTile passes (UnrollLoop, PromotePureOps, TransformMathOps, etc.)
-- `lib/Dialect/AscVF/`: AscVF dialect (vector fusion)
 - `lib/Dialect/EmitAsc/`: EmitAsc dialect (code emission)
 - `lib/Conversion/LowerToAsc/`: Lowering passes (AscTile → Asc dialect)
 - `lib/Target/AscendC/`: Code emitter (Asc MLIR → Ascend C source)

@@ -65,7 +65,7 @@ def LowerAscTile : Pass<"asclower-asctile", "func::FuncOp"> {
     "emitc::EmitCDialect", "scf::SCFDialect",
   ];
   let description = [{
-    Converts AscTile high-level operations to Ascend C and AscVF equivalents. Handles tensor setup, neural network
+    Converts AscTile high-level operations to Ascend C and AscVF2 equivalents. Handles tensor setup, neural network
     operations (softmax, rmsnorm, layernorm) with computed tiling parameters, reshape and broadcast, reductions with
     pattern-based shape decomposition, inline vector fusion code, and other.
   }];

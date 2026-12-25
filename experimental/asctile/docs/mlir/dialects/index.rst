@@ -15,6 +15,5 @@ Dialects and operations
    ascbuf.md
    ascendc.md
    asctile.md
-   ascvf.md
    ascvf2.md
    emitasc.md

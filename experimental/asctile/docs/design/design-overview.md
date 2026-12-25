@@ -28,7 +28,7 @@ See LICENSE in the root of the software repository for the full text of the Lice
 - Support Ascend **A2/A3** (910B/910C platforms, C220 arch), and **A5** (950 platforms, C310 arch) hardware families.
 
 **Relationship to PyAsc1 (`asc`):**
-AscTile is implemented *on top of* the existing PyAsc infrastructure. `asctile.jit` uses a `JITFunction` subclass, a `FunctionVisitor` subclass, and a `Compiler` subclass; it reuses the base argument specialization, cache, launch, Ascend C emitter, and Bisheng compilation flow. The additions are the `asctile`, `ascvf`, and `ascvf2` MLIR dialects plus a dedicated pipeline that lowers tile-level IR to the `ascendc` dialect.
+AscTile is implemented *on top of* the existing PyAsc infrastructure. `asctile.jit` uses a `JITFunction` subclass, a `FunctionVisitor` subclass, and a `Compiler` subclass; it reuses the base argument specialization, cache, launch, Ascend C emitter, and Bisheng compilation flow. The additions are the `asctile`, and `ascvf2` MLIR dialects plus a dedicated pipeline that lowers tile-level IR to the `ascendc` dialect.
 
 **Out of scope:**
 - General-purpose, one-to-one access to the full Ascend C API. Limited interop with `asc` values and explicit code fragments is intentionally available as an escape hatch (`to_asc`, `from_asc`, `inline`, and `inline_vf`).
@@ -110,8 +110,7 @@ asctile MLIR dialect
     ▼
 Tile-level transforms and optional register fusion
     experimental/asctile/lib/Dialect/AscTile/Transforms/
-    experimental/asctile/lib/Dialect/AscVF/Transforms/  (vf_fusion=1)
-    experimental/asctile/lib/Dialect/AscVF2/Transforms/ (vf_fusion=2)
+    experimental/asctile/lib/Dialect/AscVF2/Transforms/ (vf_fusion=True)
     │
     ▼
 LowerToAsc conversion
@@ -148,11 +147,9 @@ The extension is built in `experimental/asctile/`, but its Python package is ins
           AST walk → asctile MLIR (FunctionVisitor + pybind11 builders)
           ↓
           Tile-level transforms (location, CV strategy, matmul, FP8, math)
-          optional AscVF2 register fusion (vf_fusion=2)
+          optional AscVF2 register fusion (vf_fusion=True)
           ↓
           LowerToAsc passes (asctile → ascendc-compatible IR)
-          ↓
-          optional AscVF fusion (vf_fusion=1)
           ↓
           ascendc passes (allocation, reuse, sync, boilerplate)
           ↓
@@ -321,9 +318,8 @@ The base AST visitor is `python/asc/codegen/function_visitor.py`. AscTile specia
 ```text
 asctile dialect + standard MLIR
     ↓ AscTile transforms (location, CV, cube, math, FP8, masking)
-    ↓ optional AscVF2 transforms (vf_fusion=2)
+    ↓ optional AscVF2 transforms (vf_fusion=True)
     ↓ LowerToAsc transforms (asctile → ascendc-compatible operations)
-    ↓ optional AscVF transforms (vf_fusion=1)
 ascendc dialect + emitasc/scf/arith/math
     ↓ AscendC transforms (allocation, reuse, sync, boilerplate)
 Ascend C source
@@ -365,9 +361,8 @@ VF fusion is available only on C310.
 
 | Mode | Passes | Behavior |
 |------|--------|----------|
-| `vf_fusion=0` | None | Keep ordinary UB-based operations |
-| `vf_fusion=1` | `PromoteCastOps`, `FindVFGroup`, `CanonicalizeVFGroup`, `LowerToReg`, `DispatchVFFusion`, `MaterializeLoadStore`, `InlineVFGroup` from `experimental/asctile/lib/Dialect/AscVF/Transforms/` | Legacy register-level VF-block path |
-| `vf_fusion=2` | `OutlineVFGroup`, `ShrinkVFSignature`, `Vectorize`, `ReorderGroupedOps`, `FuseVFLoops`, `PromoteMemToReg`, `DropDeadWrite`, `MergeIntoTransfer`, `InsertVFSync`, `LowerToReg`, and related passes from `experimental/asctile/lib/Dialect/AscVF2/Transforms/` | Modern path; runs before LowerToAsc and includes affine loop normalization/fusion |
+| `vf_fusion=False` | None | Keep ordinary UB-based operations |
+| `vf_fusion=True` | `OutlineVFGroup`, `ShrinkVFSignature`, `Vectorize`, `ReorderGroupedOps`, `FuseVFLoops`, `PromoteMemToReg`, `DropDeadWrite`, `MergeIntoTransfer`, `InsertVFSync`, `LowerToReg`, and related passes from `experimental/asctile/lib/Dialect/AscVF2/Transforms/` | Register level VF-block path; runs before LowerToAsc and includes affine loop normalization/fusion |
 
 ### 6.3 AscBuf and LowerToAsc passes
 
@@ -403,7 +398,7 @@ Once `asctile` operations are gone, the backend pipeline takes over. Extension-s
 | **Memory** | `ComputeReuseGroup`, `HoistTensorAllocation`, `ReuseTensorAllocation`, `DispatchAlloc`, `UnifyBiasTensor`, `UnifyPipe` |
 | **Optimization** | `UnrollLoop`, `Canonicalizer`, `CSE`, `LICM`, `SCCP` |
 | **Cross-core and pipe sync** | `InsertCrossCoreSync`, `InsertCrossCoreSyncGM`, `EraseSync`, `HoistQueBind`; `InsertQueSync` on C220, or `InsertBufIdSync`, `InsertBiasBufIdSync`, and `FuseBufIdSync` on C310 |
-| **Postprocessing** | `InlineVFGroup`, `WrapVecScope`, `DeclarePyStruct`, `GenerateBoilerplate`, `InsertSubBlockGuard` (`cv_ratio=1`), `DefineCubeOnly` (`matmul_cube_only=True`), `LegalizeKernelArgs`, `DetectKernelType`, `InsertInitDump`, `VerifySync` (`verify_sync=True`), `StripDebugInfo` (`strip_loc=True`), `ComputeMemoryConsumption` |
+| **Postprocessing** | `WrapVecScope`, `DeclarePyStruct`, `GenerateBoilerplate`, `InsertSubBlockGuard` (`cv_ratio=1`), `DefineCubeOnly` (`matmul_cube_only=True`), `LegalizeKernelArgs`, `DetectKernelType`, `InsertInitDump`, `VerifySync` (`verify_sync=True`), `StripDebugInfo` (`strip_loc=True`), `ComputeMemoryConsumption` |
 
 `ComputeMemoryConsumption` is scheduled by the AscTile compiler and records per-`TPosition` usage as a module attribute; it raises a compile-time error on overflow.
 
@@ -481,14 +476,14 @@ vector_add[8](x, y, out, x.numel(), 128)
 ### Softmax (row-wise)
 
 ```python
-@asctile.jit(reuse_alloc=True, vf_fusion=2)
+@asctile.jit(reuse_alloc=True, vf_fusion=True)
 def row_wise_softmax(rows: asctile.LocalTensor) -> asctile.LocalTensor:
     row_max = asctile.reduce_max(rows, 1, keep_dims=True)
     shifted = rows - row_max
     exp_vals = asctile.exp(shifted)
     return exp_vals / asctile.reduce_sum(exp_vals, 1, keep_dims=True)
 
-@asctile.jit(reuse_alloc=True, vf_fusion=2)
+@asctile.jit(reuse_alloc=True, vf_fusion=True)
 def fused_softmax(input_ptr, output_ptr, num_rows, num_cols, tile_shape: asctile.ConstExpr):
     in_gm = asctile.global_tensor(input_ptr, [num_rows, num_cols])
     out_gm = asctile.global_tensor(output_ptr, [num_rows, num_cols])
@@ -509,7 +504,7 @@ def fused_softmax(input_ptr, output_ptr, num_rows, num_cols, tile_shape: asctile
 ```
 
 The softmax tile width must be 32-byte aligned. For a runtime column count that is not aligned, round the tile width up and pad with `-inf`, the identity for `max`.
-`vf_fusion=2` in this example requires a C310 (`Ascend950PR_95*`) target.
+`vf_fusion=True` in this example requires a C310 (`Ascend950PR_95*`) target.
 
 ---
 
@@ -554,6 +549,6 @@ The observations from that document inform the design decisions in §10.
 | `insert_sync` | `bool`, default `True` | Run AscTile's MLIR synchronization-insertion pipeline |
 | `reuse_alloc` | `bool`, default `False` | Enable `ReuseTensorAllocation` framework |
 | `static_alloc` | `Optional[bool]`, default `None` | `True`: force static allocation; `False`: force TPipe-backed allocation; `None`: let `DispatchAlloc` choose |
-| `vf_fusion` | `Literal[0, 1, 2]`, default `0` | `0`: disabled; `1`: legacy AscVF; `2`: modern AscVF2. C310 only |
+| `vf_fusion` | `bool`, default `False` | C310 only |
 
 Other options are inherited from the existing `CompileOptions`.

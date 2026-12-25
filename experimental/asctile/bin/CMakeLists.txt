@@ -25,7 +25,6 @@ target_link_libraries(${TARGET_NAME} PRIVATE
 
   AscBufDialect
   AscTileDialect
-  AscVFDialect
   AscVF2Dialect
 
   MLIRIR
@@ -80,7 +79,6 @@ target_link_libraries(${TARGET_NAME} PRIVATE
   AscBufToAscendC
   AscTileLowerToAsc
   AscTileTransforms
-  AscVFTransforms
   AscVF2Transforms
 )
 

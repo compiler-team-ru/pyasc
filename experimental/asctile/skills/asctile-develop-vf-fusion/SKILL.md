@@ -1,18 +1,18 @@
 ---
 name: asctile-develop-vf-fusion
-description: Use when developing or debugging AscVF2, including vf_fusion=2 passes, vectorization, fusion, and lowering.
+description: Use when developing or debugging AscVF2, including vf_fusion=True passes, vectorization, fusion, and lowering.
 ---
 
 # AscTile: Develop VF Fusion (AscVF2)
 
 ## When to Use
 
-Use this skill for AscVF2 (`vf_fusion=2`) development, debugging, refactoring, and testing. For initial environment
+Use this skill for AscVF2 (`vf_fusion=True`) development, debugging, refactoring, and testing. For initial environment
 setup, use `pyasc-check-env-and-build`; for a new pass skeleton, use `asctile-create-empty-pass`.
 
 ## Core Model
 
-AscVF2 is the `vf_fusion=2` replacement for legacy AscVF. It lowers vector functions through standard MLIR vector,
+AscVF2 is the `vf_fusion=True`. It lowers vector functions through standard MLIR vector,
 affine, SCF, and memref IR before emitting AscendC register operations.
 
 ```text
@@ -161,7 +161,7 @@ For Python-facing pass changes, rebuild the extension through pip, for example
 `python3 -m pip install --no-build-isolation -e . -v`; never invoke `setup.py` directly.
 
 Look for end-to-end kernels in `experimental/asctile/python/test/target/` and its subdirectories. Prefer kernels with
-an explicit `@asctile.jit(..., vf_fusion=2)` decorator. Always use `--compile-only`; run Python tests only when
+an explicit `@asctile.jit(..., vf_fusion=True)` decorator. Always use `--compile-only`; run Python tests only when
 debugging a specific case:
 
 ```sh
@@ -177,8 +177,6 @@ Use `CCACHE_DISABLE=1` before the CMake command when the sandbox or environment 
 - Preserve behavior when refactoring; run the AscVF2 lit suite before claiming completion.
 - Add or update a focused FileCheck test for every lowering or fusion semantic change.
 - Keep passes generic: reason about memory behavior and affine dependences, not named operations or one kernel's shape.
-- Compare `vf_fusion=1` and `vf_fusion=2` dumps when investigating performance or correctness; final C++ can reveal
-  load/store-count differences not obvious in MLIR.
 
 ## C++ Style
 

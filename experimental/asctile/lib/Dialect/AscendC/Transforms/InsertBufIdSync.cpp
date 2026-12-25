@@ -9,7 +9,6 @@
  */
 
 #include "asctile/Dialect/AscTile/Utils/Attributes.h"
-#include "asctile/Dialect/AscVF/IR/AscVF.h"
 #include "asctile/Dialect/AscendC/Transforms/Passes.h"
 #include "asctile/Dialect/AscendC/Utils/Attributes.h"
 #include "asctile/Dialect/AscendC/Utils/Utils.h"

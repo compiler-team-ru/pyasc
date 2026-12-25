@@ -51,7 +51,7 @@ ScheduleOOOExecution    build the problem, call the Python solver, attach schedu
 matmul/math transforms, wrap/merge CV groups, LowerToAsc + AscendC passes    ← unchanged
 ```
 
-`vf_fusion=2` kernels are also scheduled: the VF2 block runs much later in the pipeline, and the schedule describes
+`vf_fusion=True` kernels are also scheduled: the VF2 block runs much later in the pipeline, and the schedule describes
 the CV-applied tile-level iteration structure — the issue order of
 MTE/Cube/vector tasks and the ring depths of the boundary UB tiles. The VF2 register fusion then composes on top of the
 solved structure (`ReorderGroupedOps`/`FuseVFLoops` reorder only inside the outlined groups). The architecture key
@@ -191,7 +191,7 @@ without lowering II), so larger is not automatically faster. Under `ooo_schedule
 **Extraction coverage.**
 - A single non-classifiable body operation (nested control flow, an op the cost model has no entry for, non-fp8/int8
   cube dtypes) excludes the whole loop.
-- `vf_fusion=2` composition is structural, not modeled: the schedule is solved on the pre-VF2 body, so the cost model
+- `vf_fusion=True` composition is structural, not modeled: the schedule is solved on the pre-VF2 body, so the cost model
   prices UB-tile compute rather than the register-level form VF2 produces — for compute-heavy loops the II is an
   approximation (the MTE/Cube balance is unaffected). The top-level affine normalization/fusion and LICM of the VF2
   block must also be shown to preserve solver-managed loops once the materialization stage lands.

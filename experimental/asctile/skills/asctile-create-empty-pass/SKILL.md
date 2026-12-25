@@ -1,6 +1,6 @@
 ---
 name: asctile-create-empty-pass
-description: Use when adding, scaffolding, or creating a new empty MLIR pass in AscTile, AscendC, AscVF, AscVF2, or LowerToAsc. Do not use for implementing pass logic or creating pass tests.
+description: Use when adding, scaffolding, or creating a new empty MLIR pass in AscTile, AscendC, AscVF2, or LowerToAsc. Do not use for implementing pass logic or creating pass tests.
 ---
 
 # AscTile: Create Empty Pass
@@ -33,7 +33,6 @@ Use these option types only: `bool`, `int`, `unsigned`, `int8_t`, `int16_t`, `in
 |---|---|---|---|---|
 | AscendC | `ascendc` | `ascendc-` | `Dialect/AscendC/Transforms` | `defineAscendCPasses` |
 | AscTile | `asctile` | `asctile-` | `Dialect/AscTile/Transforms` | `defineAscTilePasses` |
-| AscVF | `ascvf` | `ascvf-` | `Dialect/AscVF/Transforms` | `defineAscVFPasses` |
 | AscVF2 | `ascvf2` | `ascvf2-` | `Dialect/AscVF2/Transforms` | `defineAscVF2Passes` |
 | LowerToAsc | `asclower` | `asclower-` | `Conversion/LowerToAsc` | `defineLowerToAscPasses` |
 
