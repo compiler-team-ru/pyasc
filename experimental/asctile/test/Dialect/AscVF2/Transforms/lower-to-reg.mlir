@@ -202,6 +202,15 @@ func.func @lower_single_element_transfer_read(%arg0: memref<1xf32, 26>, %arg1: i
   return %result : vector<1xf32>
 }
 
+// CHECK-LABEL: func.func @lower_smallest_broadcast_transfer_read(%arg0: memref<1x1xi32, 26>, %arg1: index) -> vector<1xi32> attributes {ascvf2.vector_func} {
+// CHECK: ascendc.data_copy_vld_reg %0, %arg0 {dist = 3 : i32} : !ascendc.reg_tensor<i32>, memref<1x1xi32, 26>
+func.func @lower_smallest_broadcast_transfer_read(%arg0: memref<1x1xi32, 26>, %arg1: index) -> vector<1xi32> attributes {ascvf2.vector_func} {
+  %c0_i32 = arith.constant 0 : i32
+  %c0 = arith.constant 0 : index
+  %0 = vector.transfer_read %arg0[%c0, %c0], %c0_i32 {in_bounds = [true]} : memref<1x1xi32, 26>, vector<1xi32>
+  return %0 : vector<1xi32>
+}
+
 // CHECK-LABEL: func.func @lower_first_element_store_b8(%arg0: vector<1xi8>, %arg1: memref<1xi8, 26>, %arg2: index) attributes {ascvf2.vector_func}
 // CHECK: ascvf2.simple_mask_reg static 1 : !ascendc.mask_reg<i8>
 // CHECK: ascendc.data_copy_vst_reg {{.*}} {dist = 3 : i32} : memref<1xi8, 26>, !ascendc.reg_tensor<i8>, !ascendc.mask_reg
@@ -511,4 +520,15 @@ func.func @lower_data_block_reductions(%arg0: vector<64xf32>) -> (vector<8xf32>,
   %max = ascvf2.reduce_block <max> %arg0 : vector<64xf32> to vector<8xf32>
   %min = ascvf2.reduce_block <min> %arg0 : vector<64xf32> to vector<8xf32>
   return %sum, %max, %min : vector<8xf32>, vector<8xf32>, vector<8xf32>
+}
+
+// CHECK-LABEL: func.func @lower_mask_to_buffer(%arg0: tensor<8xi1, #asctile.local<UB>>, %arg1: vector<8xf32>, %arg2: vector<8xf32>) -> vector<8xf32> attributes {ascvf2.vector_func} {
+// CHECK: ascendc.local_tensor.get_phy_addr_v2 {{.*}} : !ascendc.local_tensor<8xi1>, memref<8xui8, 26>
+func.func @lower_mask_to_buffer(%arg0: tensor<8xi1, #asctile.local<UB>>, %arg1: vector<8xf32>, %arg2: vector<8xf32>) -> vector<8xf32> attributes {ascvf2.vector_func} {
+  %c0 = arith.constant 0 : index
+  %false = arith.constant false
+  %0 = ascvf2.to_buffer %arg0 : tensor<8xi1, #asctile.local<UB>> to memref<8xi1, 26>
+  %1 = vector.transfer_read %0[%c0], %false {in_bounds = [true]} : memref<8xi1, 26>, vector<8xi1>
+  %2 = arith.select %1, %arg1, %arg2 : vector<8xi1>, vector<8xf32>
+  return %2 : vector<8xf32>
 }

@@ -155,7 +155,7 @@ struct ConvertElementwise : public ConversionPattern {
             return failure();
         if (isa<asctile::CmpSOp, arith::CmpFOp, arith::CmpIOp, arith::SelectOp>(op))
             return failure();
-        if (!ascvf2::isVectorizableGroupOperation(op))
+        if (!ascvf2::isSupportedElementwiseOperation(op))
             return failure();
         RewriterAdaptor adaptor(rewriter);
         adaptor->setInsertionPoint(op);
@@ -952,8 +952,13 @@ struct VectorizePass : public ascvf2::impl::VectorizeBase<VectorizePass> {
         target.addLegalOp<UnrealizedConversionCastOp>();
         target.addDynamicallyLegalOp<asctile::ArangeOp>(
             [](asctile::ArangeOp op) { return !ascvf2::isVectorizableGroupOperation(op); });
-        target.addDynamicallyLegalDialect<arith::ArithDialect, math::MathDialect>(
-            [](Operation* op) { return !ascvf2::isVectorizableGroupOperation(op); });
+        target.addDynamicallyLegalDialect<arith::ArithDialect, math::MathDialect>([](Operation* op) {
+            return !llvm::any_of(op->getResults(), [](Value value) {
+                return isa<asctile::LocalTensorType>(value.getType());
+            }) && !llvm::any_of(op->getOperands(), [](Value value) {
+                return isa<asctile::LocalTensorType>(value.getType());
+            });
+        });
         RewritePatternSet patterns(context);
         patterns.add<ConvertBroadcast>(typeConverter, context, vfInfo);
         patterns.add<ConvertReshape>(typeConverter, context);

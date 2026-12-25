@@ -69,7 +69,9 @@ ascendc::LocalTensorType getPhysicalTensorType(ascendc::LocalTensorType type)
 
 Value createMaskByteOffset(ConversionPatternRewriter& rewriter, Location loc, MemRefType sourceType, Value flatOffset)
 {
-    assert(sourceType.getShape().back() % 32 == 0 && "every mask row must be 32-byte aligned");
+    assert(
+        sourceType.getRank() == 1 ||
+        sourceType.getShape().back() % 32 == 0 && "every mask row must be 32-byte aligned");
     return rewriter.create<arith::DivSIOp>(
         loc, flatOffset, rewriter.create<arith::ConstantIndexOp>(loc, ascvf2::RegTypeConverter::maskPackSize));
 }
@@ -401,6 +403,8 @@ struct ConvertToBuffer : public OpConversionPattern<ascvf2::ToBufferOp> {
         auto bufferType = dyn_cast<MemRefType>(op.getResult().getType());
         if (!tensorType || !bufferType)
             return failure();
+        auto [elementType, shape] = getPhysicalType(bufferType.getElementType(), bufferType.getShape());
+        bufferType = MemRefType::get(shape, elementType, bufferType.getLayout(), bufferType.getMemorySpace());
         rewriter.replaceOpWithNewOp<ascendc::LocalTensorGetPhyAddrV2Op>(op, bufferType, adaptor.getTensor());
         return success();
     }
@@ -726,7 +730,7 @@ bool isBroadcastTransfer(
     if (!llvm::all_of(inBounds, [](Attribute attr) { return cast<BoolAttr>(attr).getValue(); }))
         return false;
     FailureOr<unsigned> vectorWidth = ascvf2::getVFVectorWidth(op, vectorType.getElementType());
-    return succeeded(vectorWidth) && vectorType.getDimSize(0) > 1 && vectorType.getDimSize(0) <= *vectorWidth;
+    return succeeded(vectorWidth) && vectorType.getDimSize(0) <= *vectorWidth;
 }
 
 Value getFlatSource(Value source)
@@ -1269,7 +1273,9 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
             return !vectorType || vectorType.getRank() != 1;
         });
         target.addLegalOp<ascvf2::SimpleMaskRegOp, ascvf2::VFGroupOp, ascvf2::YieldOp, UnrealizedConversionCastOp>();
-        target.addIllegalOp<ascvf2::ToBufferOp, ascvf2::ToTensorOp, ascvf2::ReduceBlockOp, ascvf2::ReducePairOp>();
+        target.addIllegalOp<
+            ascvf2::ToBufferOp, ascvf2::ToTensorOp, ascvf2::ReduceBlockOp, ascvf2::ReducePairOp, vector::TransferReadOp,
+            vector::TransferWriteOp>();
         target.addIllegalOp<memref::AllocaOp>();
         target.addDynamicallyLegalOp<vector::MaskOp>([](vector::MaskOp op) {
             Operation* maskedOperation = ascvf2::getMaskedOperation(op);
@@ -1284,16 +1290,6 @@ struct LowerToRegPass : public ascvf2::impl::LowerToReg2Base<LowerToRegPass> {
         });
         target.addDynamicallyLegalOp<vector::ConstantMaskOp>(
             [](vector::ConstantMaskOp op) { return !isSupportedConstantMask(op); });
-        target.addDynamicallyLegalOp<vector::TransferReadOp>([](vector::TransferReadOp op) {
-            return !isContiguousTransfer(
-                       op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices()) &&
-                   !isBroadcastTransfer(
-                       op, op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
-        });
-        target.addDynamicallyLegalOp<vector::TransferWriteOp>([](vector::TransferWriteOp op) {
-            return !isContiguousTransfer(
-                op.getBase(), op.getVectorType(), op.getInBounds(), op.getPermutationMap(), op.getIndices());
-        });
         target.addDynamicallyLegalOp<vector::BroadcastOp>(
             [](vector::BroadcastOp op) { return !isSupportedVectorBroadcast(op); });
         target.addDynamicallyLegalOp<arith::ConstantOp>(

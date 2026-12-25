@@ -417,4 +417,10 @@ func.func @reg_reduce_masked_tail(%arg0: tensor<3x32xf32, #asctile.local<UB>>) -
   return %0 : tensor<3xf32, #asctile.local<UB>>
 }
 
+// CHECK-LABEL: func.func @convert_no_pure_op(%arg0: tensor<32xi32, #asctile.local<UB>>, %arg1: tensor<32xi32, #asctile.local<UB>>) -> tensor<32xi32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+// CHECK-NOT: arith.divsi {{.*}} : tensor<32xi32, #asctile.local<UB>>
+func.func @convert_no_pure_op(%arg0: tensor<32xi32, #asctile.local<UB>>, %arg1: tensor<32xi32, #asctile.local<UB>>) -> tensor<32xi32, #asctile.local<UB>> attributes {ascvf2.vector_func} {
+  %0 = arith.divsi %arg0, %arg1 : tensor<32xi32, #asctile.local<UB>>
+  return %0 : tensor<32xi32, #asctile.local<UB>>
+}
 }
