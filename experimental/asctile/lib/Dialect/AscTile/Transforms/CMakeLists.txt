@@ -11,10 +11,9 @@ add_mlir_dialect_library(AscTileTransforms
   ApplyHomomorphism.cpp
   BindLoadScale.cpp
   CombineExtractSlice.cpp
-  CubeTransposeToLoad.cpp
-  DetectBiasLoad.cpp
   FoldCast.cpp
   FulfillDataTransfer.cpp
+  LegalizeCubeDataTransfer.cpp
   LegalizeMatmul.cpp
   LocationCastToCopy.cpp
   MarkMatmulAccWithBias.cpp

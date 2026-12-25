@@ -40,7 +40,6 @@ struct MarkMatmulScalePass : public asctile::impl::MarkMatmulScaleBase<MarkMatmu
                     op.getMatrixB());
                 if (bindA && bindB) {
                     op->setAttr(asctile::attr::mmadScale, UnitAttr::get(op.getContext()));
-                    (*bindA)->setAttr(asctile::attr::isMatrixA, UnitAttr::get(op.getContext()));
                 }
             });
             return;

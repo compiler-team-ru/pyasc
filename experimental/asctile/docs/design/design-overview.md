@@ -343,8 +343,8 @@ These operate while tile-level types and operations are still present.
 | `SplitCubeLoad` | Split direct GM → L0A/L0B/BT loads into the legal staged path |
 | `PrepareCVStrategy`, `ApplyCVStrategy`, `WrapCVGroups`, `MergeCVGroups` | Partition and annotate Cube/Vector work for mixed-core kernels |
 | `CombineExtractSlice` | Fold eligible `tensor.extract_slice` operations into producers |
-| `CubeTransposeToLoad`, `VectorTransposeToLoadStore` (C310) | Fold transposes into load/store/copy attributes |
-| `LegalizeMatmul`, `MarkMatmulAccWithBias`, `DetectBiasLoad` | Legalize matmul shapes, bias, and BT data flow |
+| `LegalizeCubeDataTransfer`, `VectorTransposeToLoadStore` (C310) | Fold transposes into load/copy attributes and mark L1 loads feeding L0A/BT tiles |
+| `LegalizeMatmul`, `MarkMatmulAccWithBias` | Legalize matmul shapes and accumulator/bias data flow |
 | `ApplyHomomorphism` | Move suitable scalar operations across supported tile operations |
 | `FoldCast`, `ReplaceFp8Ops` | Simplify casts and legalize FP8 operation forms |
 | `TransformMathOps` | Specialize standard arithmetic/math operations into tile-aware forms |

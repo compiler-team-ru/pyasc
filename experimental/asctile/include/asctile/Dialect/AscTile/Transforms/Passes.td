@@ -109,90 +109,6 @@ def CombineExtractSlice : Pass<"asctile-combine-extract-slice", "func::FuncOp"> 
   let dependentDialects = ["arith::ArithDialect", "asctile::AscTileDialect", "tensor::TensorDialect"];
 }
 
-def CubeTransposeToLoad : Pass<"asctile-cube-transpose-to-load", "func::FuncOp"> {
-  let summary = "Remove transpose operations on cube operands and add transpose attributes to load/copy operations";
-  let constructor = "mlir::asctile::createCubeTransposeToLoadPass()";
-  let description = [{
-    This pass eliminates `asctile.transpose` operations on cube (matrix multiplication) operands in L0A/L0B
-    buffers and on L1 buffers by adding appropriate attributes to the underlying load and copy operations.
-
-    For L0A/L0B operands the transformation applies when:
-    1. The transpose result is in L0A or L0B buffer (cube operands)
-    2. The transpose input is a `copy` operation with exactly one use
-    3. The copy's source is a `load` operation with exactly one use
-
-    The pass:
-    - Removes the transpose operation
-    - Adds `transposeAL0` attribute to load and copy if result is in L0A
-    - Adds `transposeBL0` attribute to load and copy if result is in L0B
-    - Swaps the dimensions in the copy result type (transposed shape)
-
-    For L1 operands the transformation applies when:
-    1. The transpose result is in L1 buffer
-    2. The transpose input is a `load` operation with exactly one use
-    3. The transpose has exactly one use which is a `copy` operation to L0A or L0B
-
-    The pass:
-    - Removes the transpose operation
-    - Adds `transposeAL1` attribute to load and copy if copy destination is L0A (matrix A)
-    - Adds `transposeBL1` attribute to load and copy if copy destination is L0B (matrix B)
-    - Swaps the dimensions in the load result type (transposed shape)
-
-    Example transformations:
-    ```mlir
-    // L0A/L0B case - Before: separate load, copy, and transpose
-    %0 = load %tensor[%i, %j], %pad : tensor, tensor<32x128xf16, L1>
-    %1 = copy %0[%x, %y] : tensor<32x128xf16, L1>, tensor<32x128xf16, L0A>
-    %2 = transpose %1 : tensor<32x128xf16, L0A> to tensor<128x32xf16, L0A>
-
-    // After: transpose attribute propagated, transpose op removed
-    %0 = load %tensor[%i, %j], %pad {transposeAL0} : tensor, tensor<32x128xf16, L1>
-    %1 = copy %0[%x, %y] {transposeAL0} : tensor<128x32xf16, L1>, tensor<128x32xf16, L0A>
-
-    // L1 case for matrix A - Before: load, transpose, and copy to L0A
-    %0 = load %tensor[%i, %j], %pad : tensor, tensor<16x70000xf16, L1>
-    %1 = transpose %0 : tensor<16x70000xf16, L1> to tensor<70000x16xf16, L1>
-    %2 = copy %1[%x, %y] : tensor<70000x16xf16, L1>, tensor<70000x16xf16, L0A>
-
-    // After: transposeAL1 attribute propagated, transpose op removed
-    %0 = load %tensor[%i, %j], %pad {transposeAL1} : tensor, tensor<70000x16xf16, L1>
-    %2 = copy %0[%x, %y] {transposeAL1} : tensor<70000x16xf16, L1>, tensor<70000x16xf16, L0A>
-
-    // L1 case for matrix B - Before: load, transpose, and copy to L0B
-    %0 = load %tensor[%i, %j], %pad : tensor, tensor<70000x16xf16, L1>
-    %1 = transpose %0 : tensor<70000x16xf16, L1> to tensor<16x70000xf16, L1>
-    %2 = copy %1[%x, %y] : tensor<16x70000xf16, L1>, tensor<16x70000xf16, L0B>
-
-    // After: transposeBL0 attribute propagated, transpose op removed
-    %0 = load %tensor[%i, %j], %pad {transposeBL0} : tensor, tensor<16x70000xf16, L1>
-    %2 = copy %0[%x, %y] {transposeBL0} : tensor<16x70000xf16, L1>, tensor<16x70000xf16, L0B>
-    ```
-  }];
-}
-
-def DetectBiasLoad : Pass<"asctile-detect-bias-load", "func::FuncOp"> {
-  let summary = "Detect load operation from GM to L1 for bias";
-  let constructor = "mlir::asctile::createDetectBiasLoadPass()";
-  let description = [{
-    This pass identifies load operations that feed bias data for matrix multiplication and marks them
-    with the `isBias` attribute. This enables subsequent passes to optimize bias handling in matmul operations.
-
-    The pass identifies bias loads by checking if the loaded tensor is copied to `TensorLocation::BT` (bias table),
-    which is the dedicated memory location for bias values in matmul operations.
-
-    Example transformation:
-    ```mlir
-    // Before: load without bias marking
-    %0 = load %tensor[%offset] : tensor, tensor<128xf16, L1>
-    %1 = copy %0[%base] : tensor<128xf16, L1> to tensor<128xf16, BT>
-
-    // After: load marked as bias
-    %0 = load %tensor[%offset] {isBias} : tensor, tensor<128xf16, L1>
-    %1 = copy %0[%base] : tensor<128xf16, L1> to tensor<128xf16, BT>
-    ```
-  }];
-}
-
 def FoldCast : Pass<"asctile-fold-cast", "func::FuncOp"> {
   let summary = "Fold chains of cast operations and verify supported type conversions";
   let constructor = "mlir::asctile::createFoldCastPass()";
@@ -223,6 +139,26 @@ def FulfillDataTransfer : Pass<"asctile-fulfill-data-transfer", "func::FuncOp"> 
     copies routed through an intermediate buffer (`L1` or `UB`). When the intermediate buffer is `L1` and the
     destination is `BT`, the intermediate copy is marked with the `is_bias` attribute. The pass also verifies that
     every remaining `asctile.copy` uses a supported location pair and emits an error otherwise.
+  }];
+}
+
+def LegalizeCubeDataTransfer : Pass<"asctile-legalize-cube-data-transfer", "func::FuncOp"> {
+  let summary = "Consolidate cube-related analysis and transforms for loads, copies, transposes and bias";
+  let constructor = "mlir::asctile::createLegalizeCubeDataTransferPass()";
+  let dependentDialects = ["asctile::AscTileDialect"];
+  let description = [{
+    Builds a single use-def graph over cube-related L1 loads, copies and transposes
+    (crossing scf.for loop-carried values) and, based on that graph, performs all cube data-transfer
+    transforms:
+
+    - Marks L1 loads feeding only L0A copies as `asctile.is_matrix_a`.
+    - Marks L1 loads feeding BT copies as `asctile.is_bias`.
+    - Folds `asctile.transpose` operations under cube tiles into
+      `asctile.transpose_a_l0` / `asctile.transpose_b_l0` / `asctile.transpose_a_l1` / `asctile.transpose_b_l1`
+      attributes on the corresponding load/copy operations.
+
+    Analysis and IR mutation are strictly separated: the graph and transform plan are built first,
+    then the plan is applied.
   }];
 }
 
@@ -548,15 +484,10 @@ def SplitCubeLoad : Pass<"asctile-split-cube-load", "func::FuncOp"> {
     sequence: load to L1 first, then copy from L1 to L0A/L0B. This is required for cube (matrix multiplication)
     operations where operands must reside in specific L0 buffers.
 
-    The pass applies two patterns:
-    1. **ConvertLoadGMToL0**: Splits `load` producing L0A/L0B tensor into:
-       - `load` producing L1 tensor (from GM)
+    The pass applies a single pattern, **ConvertLoadGMToL0**, which splits a `load` producing an L0A/L0B tensor
+    into:
+       - `load` producing an L1 tensor (from GM)
        - `copy` from L1 to L0A/L0B with zero offsets
-
-    2. **MarkTileOperandInMmad**: Marks L1 tiles used exclusively for matrix multiplication:
-       - If an L1 tensor is copied only to L0A, marks it with `isMatrixA` attribute
-       - Validates consistency: same L1 tensor should not be copied to both L0A and L0B
-       - Emits error if L1 tensor is used for non-copy operations
 
     Example transformation:
     ```mlir

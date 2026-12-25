@@ -47,14 +47,10 @@ struct ReplaceBindScale : public OpRewritePattern<asctile::BindScaleOp> {
             return op.emitError("Transposing scale in L0 not supported");
         }
         auto loadOp = loadScaleOp.getBase().getDefiningOp<asctile::LoadOp>();
-        bool isMatrixA = loadScaleOp.getType().getLoc() == asctile::TensorLocation::L0A;
         if (!loadOp) {
             return failure();
         }
         loadOp->setAttr(asctile::attr::loadScale, UnitAttr::get(loadOp.getContext()));
-        if (isMatrixA) {
-            loadOp->setAttr(asctile::attr::isMatrixA, UnitAttr::get(loadOp.getContext()));
-        }
 
         DominanceInfo di;
         bool baseLast = ascendc::opPrecedes(loadScaleOp, loadBaseOp, di);

@@ -19,7 +19,7 @@ func.func @test_load_a(%arg0: tensor<32x64xf8E5M2, #asctile.local<L1>>, %arg1: t
   %c0_i8 = arith.constant 0 : i8
   %c0_i32 = arith.constant 0 : i32
   %0 = asctile.copy %arg0[%c0_i32, %c0_i32] : tensor<32x64xf8E5M2, #asctile.local<L1>>, tensor<32x64xf8E5M2, #asctile.local<L0A>>
-  %1 = asctile.load %arg1[%c0_i32, %c0_i32] : tensor<32x2xf8E8M0FNU, #asctile.global>, tensor<32x2xf8E8M0FNU, #asctile.local<L1>>
+  %1 = asctile.load %arg1[%c0_i32, %c0_i32] {asctile.is_matrix_a} : tensor<32x2xf8E8M0FNU, #asctile.global>, tensor<32x2xf8E8M0FNU, #asctile.local<L1>>
   %2 = asctile.copy %1[%c0_i32, %c0_i32] : tensor<32x2xf8E8M0FNU, #asctile.local<L1>>, tensor<32x2xf8E8M0FNU, #asctile.local<L0A>>
   %3 = asctile.bind_scale %0, %2 : tensor<32x64xf8E5M2, #asctile.local<L0A>>, tensor<32x2xf8E8M0FNU, #asctile.local<L0A>>, tensor<32x64xf8E5M2, #asctile.local<L0A>>
   return %3 : tensor<32x64xf8E5M2, #asctile.local<L0A>>

@@ -133,7 +133,7 @@ class Compiler(CompilerBase):
         asctile.passes.common.add_canonicalizer(pm)
         passes.common.add_cse(pm)
         asctile.passes.asctile.add_combine_extract_slice(pm)
-        asctile.passes.asctile.add_cube_transpose_to_load(pm)
+        asctile.passes.asctile.add_legalize_cube_data_transfer(pm)
         asctile.passes.asctile.add_legalize_matmul(pm)
         asctile.passes.asctile.add_bind_load_scale(pm)
         asctile.passes.common.add_canonicalizer(pm)
@@ -143,7 +143,6 @@ class Compiler(CompilerBase):
         asctile.passes.asctile.add_fold_cast(pm)
         asctile.passes.asctile.add_transform_math_ops(pm)
         asctile.passes.asctile.add_transform_store_fixpipe(pm)
-        asctile.passes.asctile.add_detect_bias_load(pm)
         asctile.passes.asctile.add_mark_reuse_source(pm)
         if arch_c310:
             asctile.passes.asctile.add_vector_transpose_to_load_store(pm)

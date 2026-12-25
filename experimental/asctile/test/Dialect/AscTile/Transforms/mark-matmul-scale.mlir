@@ -9,7 +9,7 @@
 // RUN: asctile-opt -asctile-mark-matmul-scale %s | FileCheck %s
 
 // CHECK-LABEL:  func.func @mark_matmul(%arg0: tensor<32x64xf8E5M2, #asctile.local<L1>>, %arg1: tensor<64x32xf8E5M2, #asctile.local<L1>>, %arg2: tensor<32x2xf8E8M0FNU, #asctile.local<L1>>, %arg3: tensor<32x2xf8E8M0FNU, #asctile.local<L1>>) -> tensor<32x32xf32, #asctile.local<L0C>> {
-// CHECK:         %0 = asctile.copy_scale %arg0[%c0_i32, %c0_i32], %arg2[%c0_i32, %c0_i32] {asctile.is_matrix_a} : tensor<32x64xf8E5M2, #asctile.local<L1>>, tensor<32x2xf8E8M0FNU, #asctile.local<L1>>, tensor<32x64xf8E5M2, #asctile.local<L0A>>
+// CHECK:         %0 = asctile.copy_scale %arg0[%c0_i32, %c0_i32], %arg2[%c0_i32, %c0_i32] : tensor<32x64xf8E5M2, #asctile.local<L1>>, tensor<32x2xf8E8M0FNU, #asctile.local<L1>>, tensor<32x64xf8E5M2, #asctile.local<L0A>>
 // CHECK-NEXT:    %1 = asctile.copy_scale %arg1[%c0_i32, %c0_i32], %arg3[%c0_i32, %c0_i32] : tensor<64x32xf8E5M2, #asctile.local<L1>>, tensor<32x2xf8E8M0FNU, #asctile.local<L1>>, tensor<64x32xf8E5M2, #asctile.local<L0B>>
 // CHECK-NEXT:    %2 = asctile.matmul %0, %1 {asctile.mmad_scale} : tensor<32x64xf8E5M2, #asctile.local<L0A>>, tensor<64x32xf8E5M2, #asctile.local<L0B>> -> tensor<32x32xf32, #asctile.local<L0C>>
 // CHECK-NEXT:    return %2 : tensor<32x32xf32, #asctile.local<L0C>>
