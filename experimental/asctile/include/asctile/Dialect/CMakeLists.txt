@@ -9,4 +9,4 @@
 add_subdirectory(AscBuf)
 add_subdirectory(AscendC)
 add_subdirectory(AscTile)
-add_subdirectory(AscVF2)
+add_subdirectory(AscVF)

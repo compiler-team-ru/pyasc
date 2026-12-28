@@ -17,8 +17,8 @@
 #include "asctile/Dialect/AscBuf/Transforms/Passes.h"
 #include "asctile/Dialect/AscTile/IR/AscTile.h"
 #include "asctile/Dialect/AscTile/Transforms/Passes.h"
-#include "asctile/Dialect/AscVF2/IR/AscVF2.h"
-#include "asctile/Dialect/AscVF2/Transforms/Passes.h"
+#include "asctile/Dialect/AscVF/IR/AscVF.h"
+#include "asctile/Dialect/AscVF/Transforms/Passes.h"
 #include "asctile/Dialect/AscendC/IR/Interfaces.h"
 #include "asctile/Dialect/AscendC/Transforms/Passes.h"
 
@@ -33,9 +33,9 @@ inline void registerDialects(DialectRegistry& registry)
 {
     ascir::registerDialects(registry);
     ascendc::registerReusableSrcModels(registry);
-    registry.insert<ascbuf::AscBufDialect, asctile::AscTileDialect, ascvf2::AscVF2Dialect>();
+    registry.insert<ascbuf::AscBufDialect, asctile::AscTileDialect, ascvf::AscVFDialect>();
     asctile::registerExternalModels(registry);
-    ascvf2::registerExternalModels(registry);
+    ascvf::registerExternalModels(registry);
 }
 
 inline void registerExtensions(DialectRegistry& registry) { ascir::registerExtensions(registry); }
@@ -46,7 +46,7 @@ inline void registerPasses()
     registerAscBufPasses();
     registerAscBufToAscendCPasses();
     registerAscTilePasses();
-    registerAscVF2Passes();
+    registerAscVFPasses();
     registerAscTileAscendCPasses();
     registerLowerToAscPasses();
 }

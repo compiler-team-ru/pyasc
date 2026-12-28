@@ -73,7 +73,7 @@ def setup_generated_mlir_docs():
         ("Dialects/AscBuf.md", "ascbuf.md"),
         ("Dialects/AscendC.md", "ascendc.md"),
         ("Dialects/AscTile.md", "asctile.md"),
-        ("Dialects/AscVF2.md", "ascvf2.md"),
+        ("Dialects/AscVF.md", "ascvf.md"),
         ("Dialects/EmitAsc.md", "emitasc.md"),
     ]
     mlir_docs_dir = Path("mlir")
@@ -86,7 +86,7 @@ def setup_generated_mlir_docs():
         ("AscendCPasses.md", "ascendc.md", "AscendC"),
         ("AscTileAscendCPasses.md", "ascendcext.md", "AscendC (from AscTile extension)"),
         ("AscTilePasses.md", "asctile.md", "AscTile"),
-        ("AscVF2Passes.md", "ascvf2.md", "AscVF2"),
+        ("AscVFPasses.md", "ascvf.md", "AscVF"),
         ("LowerToAsc.md", "lowertoasc.md", "LowerToAsc"),
     ]
     for src_md, dst_md, title in passes_docs:

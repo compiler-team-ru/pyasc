@@ -203,17 +203,17 @@ func.func @lower_reduce_prod(%arg0: tensor<64x32xf32, #asctile.local<UB>>) -> te
 // CHECK-NEXT:  %0 = builtin.unrealized_conversion_cast %arg1 : tensor<32xi32, #asctile.local<UB>> to !ascendc.local_tensor<32xi32>
 // CHECK-NEXT:  %1 = builtin.unrealized_conversion_cast %arg0 : tensor<32xf32, #asctile.local<UB>> to !ascendc.local_tensor<32xf32>
 // CHECK-NEXT:  %2 = ascendc.local_tensor_auto veccalc() : <32xf16>
-// CHECK-NEXT:  %3 = ascvf2.vf_group outs(%2 : !ascendc.local_tensor<32xf16>) {
+// CHECK-NEXT:  %3 = ascvf.vf_group outs(%2 : !ascendc.local_tensor<32xf16>) {
 // CHECK-NEXT:  ^bb0(%[[DST0:.*]]: !ascendc.local_tensor<32xf16>):
 // CHECK-NEXT:    emitasc.verbatim ";;; // $0" %[[DST0]] : !ascendc.local_tensor<32xf16>
-// CHECK-NEXT:    ascvf2.yield %[[DST0]] : !ascendc.local_tensor<32xf16>
+// CHECK-NEXT:    ascvf.yield %[[DST0]] : !ascendc.local_tensor<32xf16>
 // CHECK-NEXT:  } : !ascendc.local_tensor<32xf16>
 // CHECK-NEXT:  %4 = builtin.unrealized_conversion_cast %3 : !ascendc.local_tensor<32xf16> to tensor<32xf16, #asctile.local<UB>>
 // CHECK-NEXT:  %5 = ascendc.local_tensor_auto veccalc() : <32xi16>
-// CHECK-NEXT:  %6 = ascvf2.vf_group ins(%1, %0 : !ascendc.local_tensor<32xf32>, !ascendc.local_tensor<32xi32>) outs(%5 : !ascendc.local_tensor<32xi16>) {
+// CHECK-NEXT:  %6 = ascvf.vf_group ins(%1, %0 : !ascendc.local_tensor<32xf32>, !ascendc.local_tensor<32xi32>) outs(%5 : !ascendc.local_tensor<32xi16>) {
 // CHECK-NEXT:  ^bb0(%[[IN0:.*]]: !ascendc.local_tensor<32xf32>, %[[IN1:.*]]: !ascendc.local_tensor<32xi32>, %[[DST1:.*]]: !ascendc.local_tensor<32xi16>):
 // CHECK-NEXT:    emitasc.verbatim ";;; // $0 $1 $2" %[[DST1]], %[[IN0]], %[[IN1]] : !ascendc.local_tensor<32xi16>, !ascendc.local_tensor<32xf32>, !ascendc.local_tensor<32xi32>
-// CHECK-NEXT:    ascvf2.yield %[[DST1]] : !ascendc.local_tensor<32xi16>
+// CHECK-NEXT:    ascvf.yield %[[DST1]] : !ascendc.local_tensor<32xi16>
 // CHECK-NEXT:  } : !ascendc.local_tensor<32xi16>
 // CHECK-NEXT:  %7 = builtin.unrealized_conversion_cast %6 : !ascendc.local_tensor<32xi16> to tensor<32xi16, #asctile.local<UB>>
 // CHECK-NEXT:  return %4, %7 : tensor<32xf16, #asctile.local<UB>>, tensor<32xi16, #asctile.local<UB>>

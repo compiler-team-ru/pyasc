@@ -28,7 +28,7 @@ See LICENSE in the root of the software repository for the full text of the Lice
 - Support Ascend **A2/A3** (910B/910C platforms, C220 arch), and **A5** (950 platforms, C310 arch) hardware families.
 
 **Relationship to PyAsc1 (`asc`):**
-AscTile is implemented *on top of* the existing PyAsc infrastructure. `asctile.jit` uses a `JITFunction` subclass, a `FunctionVisitor` subclass, and a `Compiler` subclass; it reuses the base argument specialization, cache, launch, Ascend C emitter, and Bisheng compilation flow. The additions are the `asctile`, and `ascvf2` MLIR dialects plus a dedicated pipeline that lowers tile-level IR to the `ascendc` dialect.
+AscTile is implemented *on top of* the existing PyAsc infrastructure. `asctile.jit` uses a `JITFunction` subclass, a `FunctionVisitor` subclass, and a `Compiler` subclass; it reuses the base argument specialization, cache, launch, Ascend C emitter, and Bisheng compilation flow. The additions are the `asctile`, and `ascvf` MLIR dialects plus a dedicated pipeline that lowers tile-level IR to the `ascendc` dialect.
 
 **Out of scope:**
 - General-purpose, one-to-one access to the full Ascend C API. Limited interop with `asc` values and explicit code fragments is intentionally available as an escape hatch (`to_asc`, `from_asc`, `inline`, and `inline_vf`).
@@ -110,7 +110,7 @@ asctile MLIR dialect
     ▼
 Tile-level transforms and optional register fusion
     experimental/asctile/lib/Dialect/AscTile/Transforms/
-    experimental/asctile/lib/Dialect/AscVF2/Transforms/ (vf_fusion=True)
+    experimental/asctile/lib/Dialect/AscVF/Transforms/ (vf_fusion=True)
     │
     ▼
 LowerToAsc conversion
@@ -147,7 +147,7 @@ The extension is built in `experimental/asctile/`, but its Python package is ins
           AST walk → asctile MLIR (FunctionVisitor + pybind11 builders)
           ↓
           Tile-level transforms (location, CV strategy, matmul, FP8, math)
-          optional AscVF2 register fusion (vf_fusion=True)
+          optional AscVF register fusion (vf_fusion=True)
           ↓
           LowerToAsc passes (asctile → ascendc-compatible IR)
           ↓
@@ -318,7 +318,7 @@ The base AST visitor is `python/asc/codegen/function_visitor.py`. AscTile specia
 ```text
 asctile dialect + standard MLIR
     ↓ AscTile transforms (location, CV, cube, math, FP8, masking)
-    ↓ optional AscVF2 transforms (vf_fusion=True)
+    ↓ optional AscVF transforms (vf_fusion=True)
     ↓ LowerToAsc transforms (asctile → ascendc-compatible operations)
 ascendc dialect + emitasc/scf/arith/math
     ↓ AscendC transforms (allocation, reuse, sync, boilerplate)
@@ -362,7 +362,7 @@ VF fusion is available only on C310.
 | Mode | Passes | Behavior |
 |------|--------|----------|
 | `vf_fusion=False` | None | Keep ordinary UB-based operations |
-| `vf_fusion=True` | `OutlineVFGroup`, `ShrinkVFSignature`, `Vectorize`, `ReorderGroupedOps`, `FuseVFLoops`, `PromoteMemToReg`, `DropDeadWrite`, `MergeIntoTransfer`, `InsertVFSync`, `LowerToReg`, and related passes from `experimental/asctile/lib/Dialect/AscVF2/Transforms/` | Register level VF-block path; runs before LowerToAsc and includes affine loop normalization/fusion |
+| `vf_fusion=True` | `OutlineVFGroup`, `ShrinkVFSignature`, `Vectorize`, `ReorderGroupedOps`, `FuseVFLoops`, `PromoteMemToReg`, `DropDeadWrite`, `MergeIntoTransfer`, `InsertVFSync`, `LowerToReg`, and related passes from `experimental/asctile/lib/Dialect/AscVF/Transforms/` | Register level VF-block path; runs before LowerToAsc and includes affine loop normalization/fusion |
 
 ### 6.3 AscBuf and LowerToAsc passes
 

@@ -51,9 +51,9 @@ ScheduleOOOExecution    build the problem, call the Python solver, attach schedu
 matmul/math transforms, wrap/merge CV groups, LowerToAsc + AscendC passes    ← unchanged
 ```
 
-`vf_fusion=True` kernels are also scheduled: the VF2 block runs much later in the pipeline, and the schedule describes
+`vf_fusion=True` kernels are also scheduled: the VF block runs much later in the pipeline, and the schedule describes
 the CV-applied tile-level iteration structure — the issue order of
-MTE/Cube/vector tasks and the ring depths of the boundary UB tiles. The VF2 register fusion then composes on top of the
+MTE/Cube/vector tasks and the ring depths of the boundary UB tiles. The VF register fusion then composes on top of the
 solved structure (`ReorderGroupedOps`/`FuseVFLoops` reorder only inside the outlined groups). The architecture key
 (`c310`/`c220`) selects the cost-model parameters.
 
@@ -191,9 +191,9 @@ without lowering II), so larger is not automatically faster. Under `ooo_schedule
 **Extraction coverage.**
 - A single non-classifiable body operation (nested control flow, an op the cost model has no entry for, non-fp8/int8
   cube dtypes) excludes the whole loop.
-- `vf_fusion=True` composition is structural, not modeled: the schedule is solved on the pre-VF2 body, so the cost model
-  prices UB-tile compute rather than the register-level form VF2 produces — for compute-heavy loops the II is an
-  approximation (the MTE/Cube balance is unaffected). The top-level affine normalization/fusion and LICM of the VF2
+- `vf_fusion=True` composition is structural, not modeled: the schedule is solved on the pre-VF body, so the cost model
+  prices UB-tile compute rather than the register-level form VF produces — for compute-heavy loops the II is an
+  approximation (the MTE/Cube balance is unaffected). The top-level affine normalization/fusion and LICM of the VF
   block must also be shown to preserve solver-managed loops once the materialization stage lands.
 - The solver needs ≥ 2 tasks per loop; degenerate loops are left alone.
 
@@ -240,7 +240,7 @@ kernels. Single-pipe straight-line bodies see no change (the solver degenerates 
 | Non-deterministic schedules | private Z3 context per solve, fixed seed, global lock, stable normalization (§2.6) |
 | Cost model inaccuracy ⇒ mis-optimization | `PYASC_SCHEDULE_VERBOSE` dumps, autotune sweeps, sequential fallback, `VerifySync`/`ComputeMemoryConsumption` stay as final safety checks |
 | UB overflow from deep rings | the knapsack constraints are the mitigation; `ComputeMemoryConsumption` is the hard final check |
-| Interaction with existing mechanisms | solve runs after CV strategy application and before VF2; the VF2 block's loop restructuring must be re-validated with the materialization stage; user `unroll_factor` caps instead of conflicting |
+| Interaction with existing mechanisms | solve runs after CV strategy application and before VF; the VF block's loop restructuring must be re-validated with the materialization stage; user `unroll_factor` caps instead of conflicting |
 
 ## 6. Implementation status
 

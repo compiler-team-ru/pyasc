@@ -11,11 +11,11 @@
 // CHECK-LABEL: func.func @reuse_ins_outs()
 // CHECK: %0 = ascendc.local_tensor_auto veccalc() : <4096xf32>
 // CHECK: %1 = ascendc.reinterpret_cast %0 : !ascendc.local_tensor<4096xf32> to !ascendc.local_tensor<4096xf32>
-// CHECK: ascvf2.vf_group ins(%1 : !ascendc.local_tensor<4096xf32>) outs(%0 : !ascendc.local_tensor<4096xf32>)
+// CHECK: ascvf.vf_group ins(%1 : !ascendc.local_tensor<4096xf32>) outs(%0 : !ascendc.local_tensor<4096xf32>)
 func.func @reuse_ins_outs() {
   %0 = ascendc.local_tensor_auto veccalc() : <4096xf32>
   %1 = ascendc.local_tensor_auto veccalc() : <4096xf32>
-  ascvf2.vf_group ins(%0 : !ascendc.local_tensor<4096xf32>) outs(%1 : !ascendc.local_tensor<4096xf32>) {
+  ascvf.vf_group ins(%0 : !ascendc.local_tensor<4096xf32>) outs(%1 : !ascendc.local_tensor<4096xf32>) {
   ^bb0(%arg0: !ascendc.local_tensor<4096xf32>, %arg1: !ascendc.local_tensor<4096xf32>):
     %c64 = arith.constant 64 : index
     %2 = ascendc.reg_tensor : <f32>
@@ -39,11 +39,11 @@ func.func @reuse_ins_outs() {
 // CHECK-LABEL: func.func @dont_reuse_cast_inplace()
 // CHECK: %0 = ascendc.local_tensor_auto veccalc() : <4096xbf16>
 // CHECK: %1 = ascendc.local_tensor_auto veccalc() : <4096xf32>
-// CHECK: ascvf2.vf_group ins(%0 : !ascendc.local_tensor<4096xbf16>) outs(%1 : !ascendc.local_tensor<4096xf32>)
+// CHECK: ascvf.vf_group ins(%0 : !ascendc.local_tensor<4096xbf16>) outs(%1 : !ascendc.local_tensor<4096xf32>)
 func.func @dont_reuse_cast_inplace() {
   %0 = ascendc.local_tensor_auto veccalc() : <4096xbf16>
   %1 = ascendc.local_tensor_auto veccalc() : <4096xf32>
-  ascvf2.vf_group ins(%0 : !ascendc.local_tensor<4096xbf16>) outs(%1 : !ascendc.local_tensor<4096xf32>) {
+  ascvf.vf_group ins(%0 : !ascendc.local_tensor<4096xbf16>) outs(%1 : !ascendc.local_tensor<4096xf32>) {
   ^bb0(%arg0: !ascendc.local_tensor<4096xbf16>, %arg1: !ascendc.local_tensor<4096xf32>):
     %c64 = arith.constant 64 : index
     %2 = ascendc.reg_tensor : <bf16>
@@ -69,13 +69,13 @@ func.func @dont_reuse_cast_inplace() {
 // CHECK: %1 = ascendc.reinterpret_cast %0 : !ascendc.local_tensor<4096xf32> to !ascendc.local_tensor<4096xf32>
 // CHECK: %2 = ascendc.reinterpret_cast %0 : !ascendc.local_tensor<4096xf32> to !ascendc.local_tensor<4096xf32>
 // CHECK: %3 = ascendc.reinterpret_cast %0 : !ascendc.local_tensor<4096xf32> to !ascendc.local_tensor<4096xf32>
-// CHECK: ascvf2.vf_group ins(%1 : !ascendc.local_tensor<4096xf32>) outs(%3 : !ascendc.local_tensor<4096xf32>) tmps(%2, %0 : !ascendc.local_tensor<4096xf32>, !ascendc.local_tensor<4096xf32>)
+// CHECK: ascvf.vf_group ins(%1 : !ascendc.local_tensor<4096xf32>) outs(%3 : !ascendc.local_tensor<4096xf32>) tmps(%2, %0 : !ascendc.local_tensor<4096xf32>, !ascendc.local_tensor<4096xf32>)
 func.func @reuse_tmp() {
   %0 = ascendc.local_tensor_auto veccalc() : <4096xf32>
   %1 = ascendc.local_tensor_auto veccalc() : <4096xf32>
   %2 = ascendc.local_tensor_auto veccalc() : <4096xf32>
   %3 = ascendc.local_tensor_auto veccalc() : <4096xf32>
-  ascvf2.vf_group ins(%0 : !ascendc.local_tensor<4096xf32>) outs(%2 : !ascendc.local_tensor<4096xf32>) tmps(%1, %3 : !ascendc.local_tensor<4096xf32>, !ascendc.local_tensor<4096xf32>) {
+  ascvf.vf_group ins(%0 : !ascendc.local_tensor<4096xf32>) outs(%2 : !ascendc.local_tensor<4096xf32>) tmps(%1, %3 : !ascendc.local_tensor<4096xf32>, !ascendc.local_tensor<4096xf32>) {
   ^bb0(%arg0: !ascendc.local_tensor<4096xf32>, %arg1: !ascendc.local_tensor<4096xf32>, %arg2: !ascendc.local_tensor<4096xf32>, %arg3: !ascendc.local_tensor<4096xf32>):
     %c64 = arith.constant 64 : index
     %4 = ascendc.reg_tensor : <f32>

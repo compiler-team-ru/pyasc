@@ -12,7 +12,7 @@
 #include "asctile/Dialect/AscTile/IR/AscTile.h"
 #include "asctile/Dialect/AscTile/Utils/Attributes.h"
 #include "asctile/Dialect/AscTile/Utils/Utils.h"
-#include "asctile/Dialect/AscVF2/IR/AscVF2.h"
+#include "asctile/Dialect/AscVF/IR/AscVF.h"
 
 #include "ascir/Dialect/Asc/IR/Asc.h"
 #include "ascir/Dialect/Asc/Utils/Constants.h"
@@ -630,7 +630,7 @@ struct ConvertInlineVF : ConvertOp<asctile::InlineVFOp> {
         if (rewriter.getRemappedValues(op.getInputs(), inputs).failed())
             return op.emitOpError("has unsupported inputs");
         auto vfGroup =
-            rewriter.create<ascvf2::VFGroupOp>(loc, TypeRange{dst.getType()}, inputs, ValueRange{dst}, ValueRange{});
+            rewriter.create<ascvf::VFGroupOp>(loc, TypeRange{dst.getType()}, inputs, ValueRange{dst}, ValueRange{});
         {
             OpBuilder::InsertionGuard guard(rewriter);
             Block& body = vfGroup.getRegion().emplaceBlock();
@@ -641,7 +641,7 @@ struct ConvertInlineVF : ConvertOp<asctile::InlineVFOp> {
             args.insert(args.begin(), dstArgument);
             rewriter.setInsertionPointToStart(&body);
             rewriter.create<emitasc::VerbatimOp>(loc, op.getCodeAttr(), args);
-            rewriter.create<ascvf2::YieldOp>(loc, ValueRange{dstArgument});
+            rewriter.create<ascvf::YieldOp>(loc, ValueRange{dstArgument});
         }
         rewriter.replaceOp(op, vfGroup);
         return success();
@@ -823,7 +823,7 @@ struct LowerAscTilePass : public asclower::impl::LowerAscTileBase<LowerAscTilePa
             //
             >();
         target.addLegalDialect<
-            ascendc::AscendCDialect, ascvf2::AscVF2Dialect, arith::ArithDialect, emitasc::EmitAscDialect,
+            ascendc::AscendCDialect, ascvf::AscVFDialect, arith::ArithDialect, emitasc::EmitAscDialect,
             emitc::EmitCDialect, scf::SCFDialect>();
         target.addLegalOp<UnrealizedConversionCastOp>();
         RewritePatternSet patterns(context);

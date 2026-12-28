@@ -1,18 +1,18 @@
 ---
 name: asctile-develop-vf-fusion
-description: Use when developing or debugging AscVF2, including vf_fusion=True passes, vectorization, fusion, and lowering.
+description: Use when developing or debugging AscVF, including vf_fusion=True passes, vectorization, fusion, and lowering.
 ---
 
-# AscTile: Develop VF Fusion (AscVF2)
+# AscTile: Develop VF Fusion (AscVF)
 
 ## When to Use
 
-Use this skill for AscVF2 (`vf_fusion=True`) development, debugging, refactoring, and testing. For initial environment
+Use this skill for AscVF (`vf_fusion=True`) development, debugging, refactoring, and testing. For initial environment
 setup, use `pyasc-check-env-and-build`; for a new pass skeleton, use `asctile-create-empty-pass`.
 
 ## Core Model
 
-AscVF2 is the `vf_fusion=True`. It lowers vector functions through standard MLIR vector,
+AscVF is the `vf_fusion=True`. It lowers vector functions through standard MLIR vector,
 affine, SCF, and memref IR before emitting AscendC register operations.
 
 ```text
@@ -29,20 +29,20 @@ outline pure VF groups
 ```
 
 Pipeline order is defined in `experimental/asctile/python/asctile/runtime/compiler.py`. Passes are under
-`experimental/asctile/lib/Dialect/AscVF2/Transforms/`; FileCheck tests are under
-`experimental/asctile/test/Dialect/AscVF2/Transforms/`.
+`experimental/asctile/lib/Dialect/AscVF/Transforms/`; FileCheck tests are under
+`experimental/asctile/test/Dialect/AscVF/Transforms/`.
 
 ## Workflow
 
 1. Locate the pass and its focused FileCheck test using the source map.
 2. Update implementation and test together for semantic changes.
-3. Build `asctile-opt`, then run the focused test followed by the full AscVF2 lit suite.
+3. Build `asctile-opt`, then run the focused test followed by the full AscVF lit suite.
 4. For Python-facing changes, rebuild the Python extension after building `asctile-opt`.
 
 ## Pipeline Invariants
 
-- Generated VF functions are gated by `ascvf2.vector_func`; outlining and caller-side group legalization are not.
-- `OutlineVFGroup` initially creates `ascvf2.vf_group` regions and vector function calls with results. Later passes
+- Generated VF functions are gated by `ascvf.vector_func`; outlining and caller-side group legalization are not.
+- `OutlineVFGroup` initially creates `ascvf.vf_group` regions and vector function calls with results. Later passes
   make groups result-free; `ShrinkVFSignature` removes unused call results while keeping arguments and the symbol.
 - `vf_group` tensor operand lists are metadata for later interface lowering: inputs, outputs, and temporaries. They
   do not carry loop-carried results.
@@ -51,7 +51,7 @@ Pipeline order is defined in `experimental/asctile/python/asctile/runtime/compil
 - `AssignVFGroupTensors` classifies captured local tensors by read/write behavior and post-group liveness: live
   read-write tensors are both inputs and outputs, while dead-after-group tensors are temporaries.
 - Intermediate storage is UB `memref.alloca`, not `tensor.empty` plus buffer conversion.
-- Do not fold arbitrary `ascvf2.to_buffer` / `ascvf2.to_tensor` alias boundaries or equate distinct allocations;
+- Do not fold arbitrary `ascvf.to_buffer` / `ascvf.to_tensor` alias boundaries or equate distinct allocations;
   exact inverse pairs are intentionally folded.
 - `ReorderGroupedOps` moves pure operations to the earliest valid position, sinks `to_tensor`, hoists allocations,
   and hoists zero-operand reinterpret casts with empty offsets, sizes, and strides without changing dataflow.
@@ -64,7 +64,7 @@ Pipeline order is defined in `experimental/asctile/python/asctile/runtime/compil
   matching the reduction structure so consecutive operations can fuse.
 - Broadcasts lower into the same nested loop structure. A scalar-source broadcast reads its single element with a
   constant index inside the chunk loop; `HoistTransferRead` hoists that invariant read out of the loop.
-- Reductions accumulate in maximum-width vectors, then `ascvf2.reduce` to `vector<1>`.
+- Reductions accumulate in maximum-width vectors, then `ascvf.reduce` to `vector<1>`.
 - Partial tails use `vector.create_mask` or `vector.constant_mask`. Full masks use a `CreateMask` enum pattern when
   representable and `UpdateMask` otherwise.
 
@@ -75,7 +75,7 @@ Pipeline order is defined in `experimental/asctile/python/asctile/runtime/compil
 - Promotion checks tensor alias root, indices, affine maps, element type, bounds, masks, and intervening side effects.
   A write invalidates pending writes with the same alias root. Unsupported cases remain memory operations.
 - Forwarding also requires matching register layouts: the producer's and consumers' slot widths must agree
-  (max(src,dst) bytes for casts, the element size otherwise, with `ascvf2.load_unpack`/`ascvf2.store_pack` doubling
+  (max(src,dst) bytes for casts, the element size otherwise, with `ascvf.load_unpack`/`ascvf.store_pack` doubling
   it). A narrowing cast result is unpacked into wide lanes while arithmetic results are packed, so incompatible edges
   keep the memory round-trip instead of forwarding.
 - `DropDeadWrite` erases a write whose private tensor root has no later observable read, after checking the
@@ -83,8 +83,8 @@ Pipeline order is defined in `experimental/asctile/python/asctile/runtime/compil
 - `MergeIntoTransfer` combines a `vector<1>` read plus broadcast into a broadcast `vector.transfer_read` with a
   constant-zero permutation map.
 - `MergeIntoTransfer` also marks the transfers of casts that double or halve the element byte size: a contiguous
-  (minor-identity) load feeding a widening cast gets `ascvf2.load_unpack`, and every store of a narrowing cast gets
-  `ascvf2.store_pack`. Cast-to-cast edges are accepted when both sides have the same slot width (max(src,dst) bytes):
+  (minor-identity) load feeding a widening cast gets `ascvf.load_unpack`, and every store of a narrowing cast gets
+  `ascvf.store_pack`. Cast-to-cast edges are accepted when both sides have the same slot width (max(src,dst) bytes):
   a narrowing result may feed a widening cast directly and needs no store there. A widening cast without a
   transfer-read source or a layout-compatible producer, a narrowing cast with other users, and a load mixing unpacked
   and normal consumers are rejected.
@@ -113,8 +113,8 @@ addresses differently per iteration, fusion can interleave cross-iteration reads
 
 - `LowerToReg` converts vector operations to `ascendc.reg_tensor` operations.
 - Contiguous transfers use normal load/store distributions.
-- A contiguous read with `ascvf2.load_unpack` uses `DIST_UNPACK_B8` or `DIST_UNPACK_B16` by element size. A store
-  with `ascvf2.store_pack` uses `DIST_PACK_B16` for 1-byte elements and `DIST_PACK_B32` for 2-byte elements, unless
+- A contiguous read with `ascvf.load_unpack` uses `DIST_UNPACK_B8` or `DIST_UNPACK_B16` by element size. A store
+  with `ascvf.store_pack` uses `DIST_PACK_B16` for 1-byte elements and `DIST_PACK_B32` for 2-byte elements, unless
   the stored vector has a single element and takes the `DIST_FIRST_ELEMENT_*` branch first.
 - Broadcast reads use `DIST_BRC_B8`, `DIST_BRC_B16`, or `DIST_BRC_B32` by element size.
 - A contiguous `vector<1>` store uses `DIST_FIRST_ELEMENT_B8`, `DIST_FIRST_ELEMENT_B16`, or
@@ -145,15 +145,15 @@ addresses differently per iteration, fusion can interleave cross-iteration reads
 | Register hoisting | `Transforms/HoistRegTensor.cpp` |
 | Register reuse | `Transforms/ReuseRegTensor.cpp` |
 | Ephemeral mask expansion | `Transforms/ExpandSimpleMaskReg.cpp` |
-| Shared utilities | `lib/Dialect/AscVF2/Utils/Utils.cpp` |
+| Shared utilities | `lib/Dialect/AscVF/Utils/Utils.cpp` |
 
-Locations under `Transforms/` are relative to `experimental/asctile/lib/Dialect/AscVF2/`.
+Locations under `Transforms/` are relative to `experimental/asctile/lib/Dialect/AscVF/`.
 
 ## Validation
 
 ```sh
 cmake --build <build-dir> --target asctile-opt -j8
-lit -sv experimental/asctile/test/Dialect/AscVF2
+lit -sv experimental/asctile/test/Dialect/AscVF
 ```
 
 `lit` uses `ShTest`; the configured build's `bin/` and LLVM `FileCheck` must be on `PATH`. VF fusion requires C310.
@@ -174,7 +174,7 @@ Use `CCACHE_DISABLE=1` before the CMake command when the sandbox or environment 
 
 ## Development Rules
 
-- Preserve behavior when refactoring; run the AscVF2 lit suite before claiming completion.
+- Preserve behavior when refactoring; run the AscVF lit suite before claiming completion.
 - Add or update a focused FileCheck test for every lowering or fusion semantic change.
 - Keep passes generic: reason about memory behavior and affine dependences, not named operations or one kernel's shape.
 

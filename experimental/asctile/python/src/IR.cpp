@@ -11,7 +11,7 @@
 #include "asctile/Dialect/AscBuf/IR/AscBuf.h"
 #include "asctile/Dialect/AscTile/IR/AscTile.h"
 #include "asctile/Dialect/AscTile/Utils/Attributes.h"
-#include "asctile/Dialect/AscVF2/IR/AscVF2.h"
+#include "asctile/Dialect/AscVF/IR/AscVF.h"
 #include "asctile/Dialect/AscendC/IR/Interfaces.h"
 #include "asctile/Dialect/AscendC/Utils/Attributes.h"
 
@@ -165,9 +165,9 @@ void mlir::asctile::initIRModule(py::module&& m)
     m.def("load_dialects", [](MLIRContext& context) {
         DialectRegistry registry;
         ascendc::registerReusableSrcModels(registry);
-        registry.insert<ascbuf::AscBufDialect, asctile::AscTileDialect, ascvf2::AscVF2Dialect, tensor::TensorDialect>();
+        registry.insert<ascbuf::AscBufDialect, asctile::AscTileDialect, ascvf::AscVFDialect, tensor::TensorDialect>();
         asctile::registerExternalModels(registry);
-        ascvf2::registerExternalModels(registry);
+        ascvf::registerExternalModels(registry);
         context.appendDialectRegistry(registry);
         context.loadAllAvailableDialects();
     });

@@ -15,7 +15,7 @@
 #include "asctile/Dialect/AscBuf/Transforms/Passes.h"
 #include "asctile/Dialect/AscTile/Transforms/OOOScheduler.h"
 #include "asctile/Dialect/AscTile/Transforms/Passes.h"
-#include "asctile/Dialect/AscVF2/Transforms/Passes.h"
+#include "asctile/Dialect/AscVF/Transforms/Passes.h"
 
 #include "mlir/Conversion/AffineToStandard/AffineToStandard.h"
 #include "mlir/Dialect/Affine/Transforms/Passes.h"
@@ -222,10 +222,10 @@ void defineAscTilePasses(py::module& mod)
         .def_readwrite("depths", &ScheduleSolution::depths);
 }
 
-void defineAscVF2Passes(py::module& mod)
+void defineAscVFPasses(py::module& mod)
 {
-    using namespace ascvf2;
-    auto m = mod.def_submodule("ascvf2");
+    using namespace ascvf;
+    auto m = mod.def_submodule("ascvf");
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_assign_vf_group_tensors", createAssignVFGroupTensorsPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_bufferize_loop_result", createBufferizeLoopResultPass);
     DEFINE_ADD_PASS_ON(func::FuncOp, "add_collapse_transfer_view", createCollapseTransferViewPass);
@@ -287,7 +287,7 @@ void mlir::asctile::initPassesModule(py::module&& m)
     defineAscBufPasses(m);
     defineAscendCPasses(m);
     defineAscTilePasses(m);
-    defineAscVF2Passes(m);
+    defineAscVFPasses(m);
     defineCommonPasses(m);
     defineLowerToAscPasses(m);
 }

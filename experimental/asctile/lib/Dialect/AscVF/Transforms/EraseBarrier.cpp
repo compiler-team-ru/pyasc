@@ -1,0 +1,146 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
+
+#include "asctile/Dialect/AscVF/IR/AscVF.h"
+#include "asctile/Dialect/AscVF/Transforms/Passes.h"
+#include "asctile/Dialect/AscVF/Utils/Utils.h"
+
+#include "ascir/Dialect/Asc/IR/Asc.h"
+#include "ascir/Dialect/Asc/Utils/Utils.h"
+#include "ascir/Dialect/Utils/Utils.h"
+
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/Vector/IR/VectorOps.h"
+#include "llvm/ADT/STLExtras.h"
+
+#include <deque>
+#include <set>
+
+namespace mlir {
+namespace ascvf {
+#define GEN_PASS_DEF_ERASEBARRIER
+#include "asctile/Dialect/AscVF/Transforms/Passes.h.inc"
+} // namespace ascvf
+} // namespace mlir
+
+using namespace mlir;
+
+namespace {
+
+Value resolveTensorRoot(Value value)
+{
+    std::optional<Value> root = ascvf::resolveTensorAliasRoot(value);
+    return root ? *root : value;
+}
+
+template <typename T>
+std::set<T> setDiff(const std::set<T>& setA, const std::set<T>& setB)
+{
+    std::set<T> result;
+    std::set_difference(setA.begin(), setA.end(), setB.begin(), setB.end(), std::inserter(result, result.begin()));
+    return result;
+}
+
+size_t getLoopDepth(Operation* op)
+{
+    size_t depth = 0;
+    while (auto loop = op->getParentOfType<LoopLikeOpInterface>()) {
+        op = loop;
+        ++depth;
+    }
+    return depth;
+}
+
+struct BarrierCandidate {
+    ascvf::BarrierOp barrier;
+    size_t coveredStoreCount;
+    BarrierCandidate(ascvf::BarrierOp barrier, size_t coveredStoreCount)
+        : barrier(barrier), coveredStoreCount(coveredStoreCount)
+    {}
+
+    bool isBetter(const BarrierCandidate& other)
+    {
+        if (coveredStoreCount != other.coveredStoreCount)
+            return coveredStoreCount > other.coveredStoreCount;
+        size_t xDepth = getLoopDepth(barrier);
+        size_t yDepth = getLoopDepth(other.barrier);
+        if (xDepth != yDepth)
+            return xDepth < yDepth;
+        return false;
+    }
+};
+
+void resolve(llvm::SmallVector<BarrierCandidate>& activeBarriers)
+{
+    int bestIdx = 0;
+    for (int i = 1; i < activeBarriers.size(); ++i) {
+        if (!activeBarriers[bestIdx].isBetter(activeBarriers[i]))
+            bestIdx = i;
+    }
+    for (int i = 0; i < activeBarriers.size(); ++i) {
+        if (i != bestIdx)
+            activeBarriers[i].barrier.erase();
+    }
+}
+
+struct EraseBarrierPass : public ascvf::impl::EraseBarrierBase<EraseBarrierPass> {
+    void runOnOperation() override
+    {
+        func::FuncOp funcOp = getOperation();
+        if (!funcOp->getAttr(ascvf::vectorFuncAttr))
+            return;
+
+        ValueMap<std::deque<Operation*>> useTensors;
+        SmallVector<Operation*> ops;
+        funcOp->walk([&](Operation* operation) {
+            if (auto readOp = dyn_cast<vector::TransferReadOp>(operation)) {
+                useTensors[resolveTensorRoot(readOp.getBase())].push_back(readOp);
+            }
+            if (auto writeOp = dyn_cast<vector::TransferWriteOp>(operation)) {
+                useTensors[resolveTensorRoot(writeOp.getBase())].push_back(writeOp);
+            }
+            if (auto barrierOp = dyn_cast<ascvf::BarrierOp>(operation)) {
+                ops.push_back(barrierOp);
+            }
+        });
+        for (auto& [tensor, uses] : useTensors) {
+            while (!uses.empty() && isa<vector::TransferReadOp>(uses.front()))
+                uses.pop_front();
+            while (!uses.empty() && isa<vector::TransferWriteOp>(uses.back()))
+                uses.pop_back();
+            llvm::copy(uses, std::back_inserter(ops));
+        }
+        DominanceInfo di;
+        std::set<Operation*> activeStores;
+        llvm::SmallVector<BarrierCandidate> candidates;
+        llvm::sort(ops, [&](Operation* lhs, Operation* rhs) { return ascendc::opPrecedes(lhs, rhs, di); });
+        for (auto* op : ops) {
+            if (isa<vector::TransferReadOp>(op)) {
+                resolve(candidates);
+                candidates.clear();
+                activeStores.clear();
+            }
+            if (isa<vector::TransferWriteOp>(op)) {
+                activeStores.insert(op);
+            }
+            if (auto barrierOp = dyn_cast<ascvf::BarrierOp>(op)) {
+                if (activeStores.empty()) {
+                    barrierOp.erase();
+                    continue;
+                }
+                candidates.push_back(BarrierCandidate{barrierOp, activeStores.size()});
+            }
+        }
+    }
+};
+
+} // namespace
+
+std::unique_ptr<Pass> mlir::ascvf::createEraseBarrierPass() { return std::make_unique<EraseBarrierPass>(); }

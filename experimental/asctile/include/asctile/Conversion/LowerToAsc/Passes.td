@@ -61,11 +61,11 @@ def LowerAscTile : Pass<"asclower-asctile", "func::FuncOp"> {
   let summary = "Lower asctile operations to ascendc operations representing framework and high-level API";
   let constructor = "mlir::asclower::createLowerAscTilePass()";
   let dependentDialects = [
-    "arith::ArithDialect", "ascvf2::AscVF2Dialect", "ascendc::AscendCDialect", "emitasc::EmitAscDialect",
+    "arith::ArithDialect", "ascvf::AscVFDialect", "ascendc::AscendCDialect", "emitasc::EmitAscDialect",
     "emitc::EmitCDialect", "scf::SCFDialect",
   ];
   let description = [{
-    Converts AscTile high-level operations to Ascend C and AscVF2 equivalents. Handles tensor setup, neural network
+    Converts AscTile high-level operations to Ascend C and AscVF equivalents. Handles tensor setup, neural network
     operations (softmax, rmsnorm, layernorm) with computed tiling parameters, reshape and broadcast, reductions with
     pattern-based shape decomposition, inline vector fusion code, and other.
   }];

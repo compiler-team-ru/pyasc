@@ -25,7 +25,7 @@ target_link_libraries(${TARGET_NAME} PRIVATE
 
   AscBufDialect
   AscTileDialect
-  AscVF2Dialect
+  AscVFDialect
 
   MLIRIR
   MLIRLspServerLib
@@ -79,7 +79,7 @@ target_link_libraries(${TARGET_NAME} PRIVATE
   AscBufToAscendC
   AscTileLowerToAsc
   AscTileTransforms
-  AscVF2Transforms
+  AscVFTransforms
 )
 
 llvm_update_compile_flags(${TARGET_NAME})

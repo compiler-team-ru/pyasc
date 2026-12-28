@@ -17,5 +17,5 @@ Passes
    ascendc.md
    ascendcext.md
    asctile.md
-   ascvf2.md
+   ascvf.md
    lowertoasc.md
